@@ -18,7 +18,7 @@ export default function Design() {
       <p className="notice">☁️ The full AWS design, built and running locally in Docker, not deployed to AWS. This website runs only the restorer.</p>
       <div className="choices">
         {CHOICES.map(([icon, title, text, path]) => (
-          <div key={title}><h3>{icon} {title}</h3><p>{text} <a href={REPO + path}>Full version on GitHub</a></p></div>
+          <div key={title}><h3>{icon} {title}</h3><p>{text} <a href={REPO + path}>Details…</a></p></div>
         ))}
       </div>
       <Tabs />
