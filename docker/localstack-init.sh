@@ -7,9 +7,6 @@
 # subscription, and the SNS -> HTTP subscriptions into the webhook
 # containers - the same topology infra/storage.tf, database.tf, and
 # messaging.tf set up for real (see messaging.tf's topology comment).
-# Glacier and EventBridge Scheduler are deliberately not set up here:
-# both are LocalStack Pro-only, so the archive/thaw/restore flow won't
-# fully run against this local stack - see docker/README.md.
 #
 # Author: Taleh Malikov
 ##
@@ -23,6 +20,10 @@ echo "photo: provisioning LocalStack resources..."
 # --- S3 ---
 awslocal s3 mb s3://photo-inputs --region "$REGION"
 awslocal s3 mb s3://photo-results --region "$REGION"
+awslocal s3 mb s3://photo-archive --region "$REGION"
+
+# --- EventBridge Scheduler ---
+awslocal scheduler create-schedule-group --name photo-archive-delay --region "$REGION"
 
 # --- SES (sending requires a verified sender, same as real SES) ---
 awslocal ses verify-email-identity --email-address no-reply@photo.local --region "$REGION"
@@ -91,6 +92,7 @@ wait_for_webhook notification-webhook
 wait_for_webhook archive-webhook
 wait_for_webhook identity-webhook
 wait_for_webhook thaw-webhook
+wait_for_webhook local-cloud
 
 awslocal sns subscribe \
   --topic-arn "$(topic_arn job-completed)" \
@@ -111,6 +113,15 @@ awslocal sns subscribe \
   --topic-arn "$(topic_arn subscription-activated)" \
   --protocol http --notification-endpoint "http://thaw-webhook:8000/thaw" \
   --region "$REGION"
+
+# --- Cold storage: S3 announces finished retrievals, which triggers the restore Lambda ---
+awslocal sns subscribe \
+  --topic-arn "$(topic_arn restore)" \
+  --protocol http --notification-endpoint "http://local-cloud:8000/restore-lambda" \
+  --region "$REGION"
+
+awslocal s3api put-bucket-notification-configuration --bucket photo-archive --region "$REGION" \
+  --notification-configuration "{\"TopicConfigurations\":[{\"TopicArn\":\"$(topic_arn restore)\",\"Events\":[\"s3:ObjectRestore:Completed\"]}]}"
 
 echo "photo: LocalStack resources ready."
 

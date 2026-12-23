@@ -4,12 +4,9 @@
 # a real Postgres container standing in for RDS, and LocalStack standing in
 # for S3/DynamoDB/SNS/SQS/SES. No AWS account needed.
 #
-# Known limitations (see docker/README.md for detail):
-#   - Glacier and EventBridge Scheduler are LocalStack Pro-only, so the
-#     archive -> thaw -> restore flow won't fully execute here.
-#   - Globus and Stripe are real third-party services with no local
-#     emulator - login/checkout calls will fail against the placeholder
-#     credentials below.
+# docker/local_cloud fills in for what LocalStack's free version lacks: the
+# sign-in provider, firing schedules, and running the restore Lambda.
+# Stripe is the one thing with no local stand-in (see docker/README.md).
 #
 # Usage: docker compose up --build
 #
@@ -21,6 +18,9 @@ x-aws-local: &aws-local
   AWS_ENDPOINT_URL: http://localstack:4566
   AWS_ACCESS_KEY_ID: test
   AWS_SECRET_ACCESS_KEY: test
+  # LocalStack's messages aren't signed with AWS's certificate.
+  SNS_VERIFY_SIGNATURES: "false"
+  SESSION_SECRET: local-development-secret-not-for-production
 
 services:
   postgres:
@@ -31,8 +31,6 @@ services:
       POSTGRES_PASSWORD: devpassword
     ports:
       - "5432:5432"
-    volumes:
-      - ./docker/postgres-init.sql:/docker-entrypoint-initdb.d/init.sql:ro
     healthcheck:
       test: ["CMD-SHELL", "pg_isready -U photo_admin -d photo_accounts"]
       interval: 5s
@@ -42,7 +40,7 @@ services:
   localstack:
     image: localstack/localstack:3
     environment:
-      SERVICES: s3,dynamodb,sns,sqs,ses
+      SERVICES: s3,dynamodb,sns,sqs,ses,scheduler
       DEFAULT_REGION: us-east-1
       # Lets the web page on :8001 upload straight to S3 from the browser.
       EXTRA_CORS_ALLOWED_ORIGINS: http://localhost:8001
@@ -74,6 +72,7 @@ services:
       AWS_SNS_JOB_REQUESTS_TOPIC: arn:aws:sns:us-east-1:000000000000:photo-job-requests
       AWS_SNS_JOB_COMPLETED_TOPIC: arn:aws:sns:us-east-1:000000000000:photo-job-completed
       IDENTITY_SERVICE_URL: http://identity-api:8000
+      IDENTITY_PUBLIC_URL: http://localhost:8002
       FREE_TIER_MAX_BYTES: "10485760"
       # Presigned URLs are opened by a browser on the host, not in this network.
       AWS_S3_PUBLIC_ENDPOINT_URL: http://localhost:4566
@@ -101,12 +100,10 @@ services:
       AWS_S3_RESULTS_BUCKET: photo-results
       AWS_SNS_JOB_REQUESTS_TOPIC: arn:aws:sns:us-east-1:000000000000:photo-job-requests
       AWS_SNS_JOB_COMPLETED_TOPIC: arn:aws:sns:us-east-1:000000000000:photo-job-completed
-      # Both below are LocalStack Pro-only (see header) - left set so the
-      # worker starts, but the archive-scheduling call will fail at runtime.
       AWS_SNS_ARCHIVE_ELIGIBLE_TOPIC: arn:aws:sns:us-east-1:000000000000:photo-archive-eligible
       AWS_SCHEDULER_GROUP_NAME: photo-archive-delay
       AWS_SCHEDULER_INVOCATION_ROLE_ARN: arn:aws:iam::000000000000:role/photo-scheduler-invocation
-      ARCHIVE_DELAY_SECONDS: "180"
+      ARCHIVE_DELAY_SECONDS: ${ARCHIVE_DELAY_SECONDS:-180}
       RESTORER_JOBS_DIR: /tmp/restorer-jobs
 
   archive-webhook:
@@ -123,9 +120,8 @@ services:
       IDENTITY_SERVICE_URL: http://identity-api:8000
       AWS_DYNAMODB_ARCHIVE_TABLE: photo-archive
       AWS_DYNAMODB_ARCHIVE_INDEX: user-index
-      # Glacier is LocalStack Pro-only (see header) - this webhook's vault
-      # calls will fail at runtime; it still starts up fine.
-      AWS_GLACIER_VAULT_NAME: photo-archive
+      AWS_S3_ARCHIVE_BUCKET: photo-archive
+      AWS_SNS_EXPECTED_TOPIC: arn:aws:sns:us-east-1:000000000000:photo-archive-eligible
 
   thaw-webhook:
     build:
@@ -140,8 +136,8 @@ services:
       <<: *aws-local
       AWS_DYNAMODB_ARCHIVE_TABLE: photo-archive
       AWS_DYNAMODB_ARCHIVE_INDEX: user-index
-      AWS_GLACIER_VAULT_NAME: photo-archive
-      AWS_SNS_RESTORE_TOPIC: arn:aws:sns:us-east-1:000000000000:photo-restore
+      AWS_S3_ARCHIVE_BUCKET: photo-archive
+      AWS_SNS_EXPECTED_TOPIC: arn:aws:sns:us-east-1:000000000000:photo-subscription-activated
 
   notification-webhook:
     build:
@@ -156,7 +152,8 @@ services:
       <<: *aws-local
       IDENTITY_SERVICE_URL: http://identity-api:8000
       MAIL_DEFAULT_SENDER: no-reply@photo.local
-      JOB_DETAILS_URL_BASE: http://localhost:8001/jobs
+      JOB_DETAILS_URL_BASE: http://localhost:8001/app/jobs/
+      AWS_SNS_EXPECTED_TOPIC: arn:aws:sns:us-east-1:000000000000:photo-job-completed
 
   identity-api:
     build:
@@ -172,11 +169,15 @@ services:
       ACCOUNTS_DATABASE_NAME: photo_accounts
       ACCOUNTS_DATABASE_USER: photo_admin
       ACCOUNTS_DATABASE_PASSWORD: devpassword
-      # Real third-party service - no local emulator, login will fail
-      # against these placeholders (see header).
-      GLOBUS_CLIENT_ID: local-dev-placeholder
-      GLOBUS_CLIENT_SECRET: local-dev-placeholder
+      SESSION_SECRET: local-development-secret-not-for-production
+      COOKIE_SECURE: "false"
+      WEB_APP_URL: http://localhost:8001/app
+      GLOBUS_CLIENT_ID: local
+      GLOBUS_CLIENT_SECRET: local
       GLOBUS_REDIRECT_URI: http://localhost:8002/identity/callback
+      GLOBUS_AUTHORIZE_URL: http://localhost:8008/authorize
+      GLOBUS_TOKEN_URL: http://local-cloud:8000/token
+      GLOBUS_USERINFO_URL: http://local-cloud:8000/userinfo
 
   identity-webhook:
     build:
@@ -197,6 +198,7 @@ services:
       ACCOUNTS_DATABASE_NAME: photo_accounts
       ACCOUNTS_DATABASE_USER: photo_admin
       ACCOUNTS_DATABASE_PASSWORD: devpassword
+      AWS_SNS_EXPECTED_TOPIC: arn:aws:sns:us-east-1:000000000000:photo-subscription-activated
 
   billing-api:
     build:
@@ -216,4 +218,21 @@ services:
       STRIPE_PRICE_ID: price_local_placeholder
       STRIPE_SECRET_KEY: sk_test_local_placeholder
 
-### EOF
+  local-cloud:
+    build:
+      context: .
+      dockerfile: docker/local-cloud.Dockerfile
+    depends_on:
+      localstack:
+        condition: service_healthy
+    ports:
+      - "8008:8000"
+    environment:
+      <<: *aws-local
+      GLOBUS_REDIRECT_URI: http://localhost:8002/identity/callback
+      AWS_SCHEDULER_GROUP_NAME: photo-archive-delay
+      AWS_DYNAMODB_ARCHIVE_TABLE: photo-archive
+      AWS_DYNAMODB_ARCHIVE_INDEX: user-index
+      AWS_S3_ARCHIVE_BUCKET: photo-archive
+      AWS_S3_RESULTS_BUCKET: photo-results
+      AWS_SNS_EXPECTED_TOPIC: arn:aws:sns:us-east-1:000000000000:photo-restore
