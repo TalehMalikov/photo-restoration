@@ -5,11 +5,12 @@
 # Author: Taleh Malikov
 ##
 
-from fastapi import APIRouter, Depends, Header, HTTPException
+from fastapi import APIRouter, Depends, HTTPException
 from pydantic import BaseModel
 
 from common.aws_clients import dynamodb_resource, sns_resource
 from common.config import get_env
+from common.session import get_current_user_id
 from services.billing.application.create_subscription import CreateSubscription
 from services.billing.infrastructure.dynamodb_subscription_repository import DynamoDbSubscriptionRepository
 from services.billing.infrastructure.sns_subscription_event_publisher import SnsSubscriptionEventPublisher
@@ -25,16 +26,6 @@ class SubscribeRequest(BaseModel):
     email: str
     name: str
     payment_token: str
-
-
-def get_current_user_id(x_user_id: str = Header(...)):
-    """
-    Same placeholder as Restoration's - assumes an upstream auth gateway
-    validated the caller and injected a trusted user-ID header.
-    :param x_user_id: caller-supplied user ID header
-    :return: a UserId
-    """
-    return UserId.from_string(x_user_id)
 
 
 def get_use_case():

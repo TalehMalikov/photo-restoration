@@ -77,6 +77,15 @@ class FileStorage(ABC):
         ...
 
     @abstractmethod
+    def exists(self, bucket, key):
+        """
+        :param bucket: bucket to look in
+        :param key: object key
+        :return: (error message, None) on failure, or (None, True/False) on success
+        """
+        ...
+
+    @abstractmethod
     def read_text(self, bucket, key):
         """
         Reads a text file's contents directly (used for log files).

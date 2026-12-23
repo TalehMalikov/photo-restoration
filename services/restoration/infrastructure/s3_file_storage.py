@@ -51,6 +51,20 @@ class S3FileStorage(FileStorage):
         except ClientError as e:
             return f"s3 presigned url error: {str(e)}", None
 
+    def exists(self, bucket, key):
+        """
+        :param bucket: bucket to look in
+        :param key: object key
+        :return: (error message, None) on failure, or (None, True/False) on success
+        """
+        try:
+            self.s3.head_object(Bucket=bucket, Key=key)
+            return None, True
+        except ClientError as e:
+            if e.response["Error"]["Code"] in ("404", "NoSuchKey", "NotFound"):
+                return None, False
+            return f"s3 head error: {str(e)}", None
+
     def read_text(self, bucket, key):
         """
         :param bucket: source bucket

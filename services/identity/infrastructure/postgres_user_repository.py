@@ -9,6 +9,29 @@ from shared_kernel.user_id import UserId
 from services.identity.domain.user_profile import UserProfile, UserRole
 
 
+def ensure_schema(db_connection):
+    """
+    Creates the profiles table if it doesn't exist yet. Run when the Identity
+    API starts, since the RDS database can't be reached from outside the VPC.
+    :param db_connection: a DB-API connection to the accounts database
+    """
+    with db_connection.cursor() as cursor:
+        # Serializes concurrent starts: CREATE TABLE IF NOT EXISTS can still race.
+        cursor.execute("SELECT pg_advisory_xact_lock(726001)")
+        cursor.execute(
+            """
+            CREATE TABLE IF NOT EXISTS profiles (
+                identity_id TEXT PRIMARY KEY,
+                name TEXT NOT NULL,
+                email TEXT NOT NULL,
+                institution TEXT NOT NULL,
+                role TEXT NOT NULL
+            )
+            """
+        )
+    db_connection.commit()
+
+
 class PostgresUserRepository:
     """UserRepository implementation backed by RDS/Postgres."""
 

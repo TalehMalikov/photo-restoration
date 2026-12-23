@@ -62,6 +62,7 @@ class FakeFileStorage:
     def __init__(self):
         self.texts = {}
         self.objects = {}
+        self.missing = set()
 
     def generate_upload_url(self, bucket, key, expires_in):
         """
@@ -74,6 +75,12 @@ class FakeFileStorage:
         :return: (None, fake presigned URL string)
         """
         return None, f"https://{bucket}.s3.amazonaws.com/{key}"
+
+    def exists(self, bucket, key):
+        """
+        :return: (None, False) for keys in self.missing, otherwise (None, True)
+        """
+        return None, key not in self.missing
 
     def read_text(self, bucket, key):
         """

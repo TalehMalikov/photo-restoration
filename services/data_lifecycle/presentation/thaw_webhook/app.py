@@ -7,11 +7,12 @@
 
 import json
 
-from fastapi import FastAPI, Request
+from fastapi import Depends, FastAPI
 
-from common.aws_clients import dynamodb_resource, glacier_client
+from common.aws_clients import dynamodb_resource, s3_client
 from common.config import get_env
 from common.logging import get_logger
+from common.sns_messages import read_sns_message
 from common.sns_subscriptions import confirm_if_subscription_confirmation
 from services.data_lifecycle.application.initiate_thaw import InitiateThaw
 from services.data_lifecycle.infrastructure.dynamodb_archive_repository import DynamoDbArchiveRepository
@@ -33,9 +34,8 @@ def _build_use_case():
             get_env("AWS_DYNAMODB_ARCHIVE_TABLE", required=True),
             get_env("AWS_DYNAMODB_ARCHIVE_INDEX", required=True),
         ),
-        cold_storage=GlacierColdStorage(glacier_client(region)),
-        vault_name=get_env("AWS_GLACIER_VAULT_NAME", required=True),
-        restore_sns_topic=get_env("AWS_SNS_RESTORE_TOPIC", required=True),
+        cold_storage=GlacierColdStorage(s3_client(region)),
+        archive_bucket=get_env("AWS_S3_ARCHIVE_BUCKET", required=True),
     )
 
 
@@ -46,16 +46,14 @@ def home():
 
 
 @app.post("/thaw")
-async def thaw(request: Request):
+def thaw(body=Depends(read_sns_message)):
     """
     Handles an SNS notification announcing a user upgraded to Premium
     (published by Billing), and starts thawing all of that user's
     archived results.
-    :param request: raw incoming request
+    :param body: verified SNS message (injected)
     :return: a status response
     """
-    body = await request.json()
-
     if confirm_if_subscription_confirmation(body):
         return {"message": "subscription confirmed"}
 

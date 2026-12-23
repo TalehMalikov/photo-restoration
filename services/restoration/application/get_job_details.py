@@ -71,8 +71,14 @@ class GetJobDetails:
         if error:
             return error, None
 
+        # A completed job whose result has left S3 was moved to cold storage by Data Lifecycle.
         result_url = None
+        in_storage = False
         if job.s3_key_result_file:
+            error, in_storage = self.file_storage.exists(bucket=self.results_bucket, key=job.s3_key_result_file)
+            if error:
+                return error, None
+        if in_storage:
             error, result_url = self.file_storage.generate_download_url(
                 bucket=self.results_bucket, key=job.s3_key_result_file, expires_in=self.download_expires_in
             )
@@ -87,6 +93,7 @@ class GetJobDetails:
             "status": job.status.value,
             "input_url": input_url,
             "result_url": result_url,
+            "result_archived": bool(job.s3_key_result_file) and not in_storage,
         }
         return None, details
 

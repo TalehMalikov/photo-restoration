@@ -9,11 +9,24 @@
 # Author: Taleh Malikov
 ##
 
+from contextlib import asynccontextmanager
+
 from fastapi import FastAPI
 
-from services.identity.presentation.api.routes import router
+from services.identity.infrastructure.postgres_user_repository import ensure_schema
+from services.identity.presentation.api.routes import _get_db_connection, router
 
-app = FastAPI(title="Identity API")
+
+@asynccontextmanager
+async def _lifespan(_app):
+    """Makes sure the accounts schema exists before serving requests."""
+    connection = _get_db_connection()
+    ensure_schema(connection)
+    connection.close()
+    yield
+
+
+app = FastAPI(title="Identity API", lifespan=_lifespan)
 app.include_router(router)
 
 

@@ -17,7 +17,7 @@ import psycopg2
 import pytest
 
 from services.identity.domain.user_profile import UserProfile, UserRole
-from services.identity.infrastructure.postgres_user_repository import PostgresUserRepository
+from services.identity.infrastructure.postgres_user_repository import PostgresUserRepository, ensure_schema
 from shared_kernel.user_id import UserId
 
 
@@ -40,18 +40,8 @@ def repository():
         pytest.skip(f"no Postgres reachable for integration tests ({e}) - see docker/README.md")
         return
 
+    ensure_schema(conn)
     with conn.cursor() as cursor:
-        cursor.execute(
-            """
-            CREATE TABLE IF NOT EXISTS profiles (
-                identity_id TEXT PRIMARY KEY,
-                name TEXT NOT NULL,
-                email TEXT NOT NULL,
-                institution TEXT NOT NULL,
-                role TEXT NOT NULL
-            )
-            """
-        )
         cursor.execute("TRUNCATE TABLE profiles")
     conn.commit()
 

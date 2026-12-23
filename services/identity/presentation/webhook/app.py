@@ -8,10 +8,11 @@
 import json
 
 import psycopg2
-from fastapi import FastAPI, Request
+from fastapi import Depends, FastAPI
 
 from common.config import get_env
 from common.logging import get_logger
+from common.sns_messages import read_sns_message
 from common.sns_subscriptions import confirm_if_subscription_confirmation
 from services.identity.application.upgrade_user_role import UpgradeUserRole
 from services.identity.infrastructure.postgres_user_repository import PostgresUserRepository
@@ -43,18 +44,16 @@ def home():
 
 
 @app.post("/subscription-activated")
-async def subscription_activated(request: Request):
+def subscription_activated(body=Depends(read_sns_message)):
     """
     Handles Billing's SubscriptionActivated notification and upgrades the
     user's role to premium. This is the piece that closes the loop we
     discussed earlier: Billing publishes the event, this is what actually
     listens for it on Identity's side - without this endpoint, a payment
     could succeed in Stripe and never actually grant premium access.
-    :param request: raw incoming request
+    :param body: verified SNS message (injected)
     :return: a status response
     """
-    body = await request.json()
-
     if confirm_if_subscription_confirmation(body):
         return {"message": "subscription confirmed"}
 

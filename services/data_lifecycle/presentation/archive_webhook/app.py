@@ -8,11 +8,13 @@
 import json
 
 import requests
-from fastapi import FastAPI, Request
+from fastapi import Depends, FastAPI
 
-from common.aws_clients import dynamodb_resource, glacier_client, s3_client
+from common.aws_clients import dynamodb_resource, s3_client
 from common.config import get_env
 from common.logging import get_logger
+from common.session import service_headers
+from common.sns_messages import read_sns_message
 from common.sns_subscriptions import confirm_if_subscription_confirmation
 from services.data_lifecycle.application.archive_free_user_result import ArchiveFreeUserResult
 from services.data_lifecycle.infrastructure.dynamodb_archive_repository import DynamoDbArchiveRepository
@@ -36,7 +38,7 @@ def _is_user_still_free(user_id):
     """
     identity_base_url = get_env("IDENTITY_SERVICE_URL", required=True)
     try:
-        response = requests.get(f"{identity_base_url}/identity/profile/{user_id.value}", timeout=5)
+        response = requests.get(f"{identity_base_url}/identity/profile/{user_id.value}", headers=service_headers(user_id), timeout=5)
         response.raise_for_status()
         return response.json()["role"] == "free_user"
     except requests.RequestException as e:
@@ -61,9 +63,9 @@ def _build_use_case():
             get_env("AWS_DYNAMODB_ARCHIVE_TABLE", required=True),
             get_env("AWS_DYNAMODB_ARCHIVE_INDEX", required=True),
         ),
-        cold_storage=GlacierColdStorage(glacier_client(region)),
+        cold_storage=GlacierColdStorage(s3_client(region)),
         file_storage=S3FileStorage(s3_client(region)),
-        vault_name=get_env("AWS_GLACIER_VAULT_NAME", required=True),
+        archive_bucket=get_env("AWS_S3_ARCHIVE_BUCKET", required=True),
     )
 
 
@@ -74,16 +76,14 @@ def home():
 
 
 @app.post("/archive")
-async def archive(request: Request):
+def archive(body=Depends(read_sns_message)):
     """
     Handles an SNS notification (subscription confirmation or an actual
     archive-eligible job event, published once a job's retention window
     expires) and archives the result file if the user is still free-tier.
-    :param request: raw incoming request
+    :param body: verified SNS message (injected)
     :return: a status response
     """
-    body = await request.json()
-
     if confirm_if_subscription_confirmation(body):
         return {"message": "subscription confirmed"}
 

@@ -22,6 +22,7 @@
   a, button { color:var(--accent); font:inherit }
   button { background:none; border:0; padding:0; text-decoration:underline; cursor:pointer; text-align:left }
   li { padding:10px 0; border-bottom:1px solid var(--line); display:flex; justify-content:space-between; gap:16px }
+  a.cta { display:inline-block; margin:20px 0; padding:16px 26px; border-radius:12px; background:var(--accent); color:#fff; text-decoration:none; font-size:20px }
   ul { list-style:none; padding:0 }
 </style>
 </head>
@@ -29,9 +30,11 @@
 <main>
   <h1>Bring an old photo back</h1>
   <p>Repairs light scratches, noise and faded colour.</p>
+  <p id="status" role="status"></p>
+  <p id="signed-out" hidden><a class="cta" href="/app/login">Sign in to restore a photo</a></p>
+  <div id="signed-in" hidden>
   <label class="drop"><strong>Choose a photo</strong><br>JPG, PNG or WebP, up to 10 MB
     <input id="file" type="file" accept="image/jpeg,image/png,image/webp"></label>
-  <p id="status" role="status"></p>
   <section id="result" hidden>
     <div id="compare"><img id="after" alt="Restored photo"><img id="before" alt="Original photo"></div>
     <input id="slider" type="range" min="0" max="100" value="50" aria-label="Compare original and restored">
@@ -39,18 +42,18 @@
   </section>
   <h2>Your photos</h2>
   <ul id="jobs"></ul>
+  <p><a href="/app/logout">Sign out</a></p>
+  </div>
 </main>
 <script>
-// Stand-in for real sign-in: the API trusts X-User-Id (see get_current_user_id in routes.py).
-const newId = () => ([1e7]+-1e3+-4e3+-8e3+-1e11).replace(/[018]/g, c =>
-  (c ^ crypto.getRandomValues(new Uint8Array(1))[0] & 15 >> c / 4).toString(16));
-const userId = localStorage.userId ||= newId();
 const $ = id => document.getElementById(id);
 const say = text => $("status").textContent = text;
+const show = signedIn => { $("signed-in").hidden = !signedIn; $("signed-out").hidden = signedIn; };
 let current = 0;
 
 async function api(path, options = {}) {
-  const res = await fetch(path, { ...options, headers: { "X-User-Id": userId } });
+  const res = await fetch(path, options);
+  if (res.status === 401) { show(false); throw new Error("Please sign in to continue."); }
   const body = await res.json();
   if (!res.ok) throw new Error(typeof body.detail === "string" ? body.detail : "Request failed");
   return body;
@@ -73,6 +76,7 @@ async function watch(jobId) {
   while (turn === current) {
     const job = await api("/jobs/" + jobId);
     if (turn !== current) return;
+    if (job.result_archived) { say("This photo is in the archive. Premium accounts get archived photos back."); return list(); }
     if (job.status === "COMPLETED") {
       $("before").src = job.input_url;
       $("after").src = $("download").href = job.result_url;
@@ -88,6 +92,7 @@ async function watch(jobId) {
 
 async function list() {
   const jobs = await api("/jobs");
+  show(true);
   jobs.sort((a, b) => b.submit_time.localeCompare(a.submit_time));
   $("jobs").replaceChildren(...jobs.map(job => {
     const row = document.createElement("li"), open = document.createElement("button"), status = document.createElement("span");
@@ -106,7 +111,8 @@ $("file").onchange = async event => {
   try { say("Uploading…"); await watch(await upload(file)); } catch (e) { say(e.message); }
 };
 $("slider").oninput = e => $("before").style.clipPath = `inset(0 ${100 - e.target.value}% 0 0)`;
-list().catch(e => say(e.message));
+const linkedJob = location.pathname.match(/^\/app\/jobs\/([\w-]+)$/);
+(linkedJob ? list().then(() => watch(linkedJob[1])) : list()).catch(e => say(e.message));
 </script>
 </body>
 </html>

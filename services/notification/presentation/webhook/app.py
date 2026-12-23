@@ -7,11 +7,12 @@
 
 import json
 
-from fastapi import FastAPI, Request
+from fastapi import Depends, FastAPI
 
 from common.aws_clients import ses_client
 from common.config import get_env
 from common.logging import get_logger
+from common.sns_messages import read_sns_message
 from common.sns_subscriptions import confirm_if_subscription_confirmation
 from services.notification.application.send_job_completion_email import SendJobCompletionEmail
 from services.notification.domain.notification_request import NotificationRequest
@@ -47,15 +48,13 @@ def home():
 
 
 @app.post("/send-email-request")
-async def send_email_request(request: Request):
+def send_email_request(body=Depends(read_sns_message)):
     """
     Handles an SNS notification announcing a completed job, and emails
     the job's owner a link to their results.
-    :param request: raw incoming request
+    :param body: verified SNS message (injected)
     :return: a status response
     """
-    body = await request.json()
-
     if confirm_if_subscription_confirmation(body):
         return {"message": "subscription confirmed"}
 
