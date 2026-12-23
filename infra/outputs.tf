@@ -8,6 +8,15 @@ output "alb_dns_name" {
   value       = aws_lb.main.dns_name
 }
 
+output "web_page" {
+  value = "${local.public_url}/app"
+}
+
+output "globus_redirect_uri" {
+  description = "Register this with Globus Auth"
+  value       = "${local.public_url}/identity/callback"
+}
+
 output "ecr_repository_urls" {
   description = "ECR repository URL per service - push images here before applying"
   value       = { for k, v in aws_ecr_repository.this : k => v.repository_url }
@@ -39,11 +48,8 @@ output "s3_bucket_names" {
   value = {
     inputs  = aws_s3_bucket.inputs.bucket
     results = aws_s3_bucket.results.bucket
+    archive = aws_s3_bucket.archive.bucket
   }
-}
-
-output "glacier_vault_name" {
-  value = aws_glacier_vault.archive.name
 }
 
 output "sns_topic_arns" {

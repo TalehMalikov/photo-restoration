@@ -27,6 +27,12 @@ locals {
         Resource = ["${aws_s3_bucket.inputs.arn}/*", "${aws_s3_bucket.results.arn}/*"]
       },
       {
+        # Without this, S3 answers 403 instead of 404 for an archived result.
+        Effect   = "Allow"
+        Action   = ["s3:ListBucket"]
+        Resource = [aws_s3_bucket.results.arn]
+      },
+      {
         Effect   = "Allow"
         Action   = ["dynamodb:GetItem", "dynamodb:PutItem", "dynamodb:UpdateItem", "dynamodb:Query"]
         Resource = [aws_dynamodb_table.restorations.arn, "${aws_dynamodb_table.restorations.arn}/index/*"]
@@ -82,21 +88,21 @@ locals {
       },
       {
         Effect   = "Allow"
-        Action   = ["glacier:UploadArchive", "glacier:InitiateJob"]
-        Resource = [aws_glacier_vault.archive.arn]
+        Action   = ["s3:PutObject"]
+        Resource = ["${aws_s3_bucket.archive.arn}/*"]
       },
     ]
 
     thaw-webhook = [
       {
         Effect   = "Allow"
-        Action   = ["dynamodb:GetItem", "dynamodb:UpdateItem", "dynamodb:Query"]
+        Action   = ["dynamodb:GetItem", "dynamodb:PutItem", "dynamodb:Query"]
         Resource = [aws_dynamodb_table.archive.arn, "${aws_dynamodb_table.archive.arn}/index/*"]
       },
       {
         Effect   = "Allow"
-        Action   = ["glacier:InitiateJob"]
-        Resource = [aws_glacier_vault.archive.arn]
+        Action   = ["s3:RestoreObject"]
+        Resource = ["${aws_s3_bucket.archive.arn}/*"]
       },
     ]
 
@@ -163,6 +169,7 @@ resource "aws_iam_role_policy" "ecs_task_execution_secrets" {
         Resource = [
           aws_secretsmanager_secret.stripe_secret_key.arn,
           aws_secretsmanager_secret.globus_client_secret.arn,
+          aws_secretsmanager_secret.session_secret.arn,
           aws_db_instance.accounts.master_user_secret[0].secret_arn,
         ]
       }

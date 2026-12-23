@@ -1,7 +1,7 @@
 # lambda.tf
 #
-# The restore Lambda: triggered by Glacier's own retrieval-completed SNS
-# notification (see the vault's `notification` block in storage.tf), it
+# The restore Lambda: triggered when S3 announces that an archived
+# object has been retrieved (see the archive bucket in storage.tf), it
 # writes the thawed archive back to S3 and cleans up the archive record.
 # Only touches DynamoDB/S3/Glacier, so it doesn't need to run inside the
 # VPC - keeps it off the NAT gateway and avoids ENI cold-start overhead.
@@ -44,8 +44,8 @@ resource "aws_iam_role_policy" "restore_lambda" {
       },
       {
         Effect   = "Allow"
-        Action   = ["glacier:GetJobOutput", "glacier:DeleteArchive"]
-        Resource = [aws_glacier_vault.archive.arn]
+        Action   = ["s3:GetObject", "s3:DeleteObject"]
+        Resource = ["${aws_s3_bucket.archive.arn}/*"]
       },
       {
         Effect   = "Allow"
@@ -60,12 +60,11 @@ resource "aws_lambda_function" "restore" {
   function_name = "${var.project_name}-${var.environment}-restore"
   role          = aws_iam_role.restore_lambda.arn
   handler       = "services.data_lifecycle.presentation.restore_lambda.handler.lambda_handler"
-  runtime       = "python3.12"
+  runtime       = "python3.13"
   timeout       = 60
   memory_size   = 256
 
-  # Built by CI as a zip of the repo's dependency-vendored source before
-  # `terraform apply` - see infra/README.md for the exact packaging steps.
+  # Built by infra/build_lambda.sh before `terraform apply`.
   filename         = var.lambda_package_path
   source_code_hash = filebase64sha256(var.lambda_package_path)
 
@@ -74,7 +73,7 @@ resource "aws_lambda_function" "restore" {
       AWS_REGION_NAME             = var.aws_region
       AWS_DYNAMODB_ARCHIVE_TABLE  = aws_dynamodb_table.archive.name
       AWS_DYNAMODB_ARCHIVE_INDEX  = "user-index"
-      AWS_GLACIER_VAULT_NAME      = aws_glacier_vault.archive.name
+      AWS_S3_ARCHIVE_BUCKET       = aws_s3_bucket.archive.bucket
       AWS_S3_RESULTS_BUCKET       = aws_s3_bucket.results.bucket
     }
   }

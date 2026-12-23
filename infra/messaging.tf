@@ -8,13 +8,7 @@
 #   archive_eligible topic   -> HTTPS -> Data Lifecycle archive webhook (/archive)
 #   subscription_activated   -> HTTPS -> Identity webhook (/subscription-activated)
 #                                     -> HTTPS -> Data Lifecycle thaw webhook (/thaw)
-#   restore topic             -> Glacier's own vault-notification topic -> Lambda
-#
-# NOTE: the Restoration worker only publishes JobSubmitted today - it doesn't
-# yet publish a JobCompleted event, and nothing yet creates the EventBridge
-# Scheduler entry that would eventually publish to archive_eligible after
-# the free-tier retention window. Those topics are provisioned here ahead
-# of that application-layer wiring (tracked separately, see docs/architecture).
+#   restore topic             -> S3 announces a finished Glacier retrieval -> Lambda
 #
 # Author: Taleh Malikov
 ##
@@ -37,6 +31,26 @@ resource "aws_sns_topic" "subscription_activated" {
 
 resource "aws_sns_topic" "restore" {
   name = "${var.project_name}-${var.environment}-restore"
+}
+
+resource "aws_sns_topic_policy" "restore" {
+  arn = aws_sns_topic.restore.arn
+
+  policy = jsonencode({
+    Version = "2012-10-17"
+    Statement = [
+      {
+        Effect    = "Allow"
+        Principal = { Service = "s3.amazonaws.com" }
+        Action    = "sns:Publish"
+        Resource  = aws_sns_topic.restore.arn
+        Condition = {
+          ArnEquals    = { "aws:SourceArn" = aws_s3_bucket.archive.arn }
+          StringEquals = { "aws:SourceAccount" = data.aws_caller_identity.current.account_id }
+        }
+      }
+    ]
+  })
 }
 
 # --- Restoration worker's queue ---
@@ -84,37 +98,48 @@ resource "aws_sns_topic_subscription" "job_requests_to_sqs" {
 # --- HTTP subscriptions into the ALB-fronted webhooks ---
 # SNS delivers to a public endpoint, which is why these webhooks live
 # behind the same ALB as the request/response APIs rather than needing a
-# second load balancer. Using plain "http" here (not "https") because the
-# ALB only has its auto-generated *.elb.amazonaws.com DNS name - ACM can't
-# issue a certificate for that. Once this sits behind a real domain, switch
-# the ALB to an HTTPS listener with an ACM cert and these to protocol = "https".
+# second load balancer. They reject anything SNS didn't sign
+# (common/sns_messages.py). Confirming a subscription needs the webhook to be
+# running already, hence the dependency on the ECS services.
 
 resource "aws_sns_topic_subscription" "job_completed_to_notification" {
   topic_arn              = aws_sns_topic.job_completed.arn
-  protocol                = "http"
-  endpoint                = "http://${aws_lb.main.dns_name}/send-email-request"
-  endpoint_auto_confirms  = true
+  protocol               = local.https_enabled ? "https" : "http"
+  endpoint               = "${local.public_url}/send-email-request"
+  endpoint_auto_confirms = true
+
+  confirmation_timeout_in_minutes = 5
+  depends_on                      = [aws_ecs_service.this, aws_lb_listener_rule.this]
 }
 
 resource "aws_sns_topic_subscription" "archive_eligible_to_data_lifecycle" {
   topic_arn              = aws_sns_topic.archive_eligible.arn
-  protocol                = "http"
-  endpoint                = "http://${aws_lb.main.dns_name}/archive"
-  endpoint_auto_confirms  = true
+  protocol               = local.https_enabled ? "https" : "http"
+  endpoint               = "${local.public_url}/archive"
+  endpoint_auto_confirms = true
+
+  confirmation_timeout_in_minutes = 5
+  depends_on                      = [aws_ecs_service.this, aws_lb_listener_rule.this]
 }
 
 resource "aws_sns_topic_subscription" "subscription_activated_to_identity" {
   topic_arn              = aws_sns_topic.subscription_activated.arn
-  protocol                = "http"
-  endpoint                = "http://${aws_lb.main.dns_name}/subscription-activated"
-  endpoint_auto_confirms  = true
+  protocol               = local.https_enabled ? "https" : "http"
+  endpoint               = "${local.public_url}/subscription-activated"
+  endpoint_auto_confirms = true
+
+  confirmation_timeout_in_minutes = 5
+  depends_on                      = [aws_ecs_service.this, aws_lb_listener_rule.this]
 }
 
 resource "aws_sns_topic_subscription" "subscription_activated_to_thaw" {
   topic_arn              = aws_sns_topic.subscription_activated.arn
-  protocol                = "http"
-  endpoint                = "http://${aws_lb.main.dns_name}/thaw"
-  endpoint_auto_confirms  = true
+  protocol               = local.https_enabled ? "https" : "http"
+  endpoint               = "${local.public_url}/thaw"
+  endpoint_auto_confirms = true
+
+  confirmation_timeout_in_minutes = 5
+  depends_on                      = [aws_ecs_service.this, aws_lb_listener_rule.this]
 }
 
 ### EOF

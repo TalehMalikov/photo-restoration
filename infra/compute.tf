@@ -11,13 +11,15 @@
 locals {
   container_port = 8000
 
-  identity_service_url = "http://${aws_lb.main.dns_name}"
+  https_enabled        = var.certificate_arn != ""
+  public_url           = local.https_enabled ? "https://${var.domain_name}" : "http://${aws_lb.main.dns_name}"
+  identity_service_url = local.public_url
 
   # Path-based routing rules for the services that sit behind the ALB.
   # restoration-worker is deliberately absent - it has no HTTP surface.
   web_services = {
     restoration-api = {
-      path_patterns = ["/jobs*", "/app"]
+      path_patterns = ["/jobs*", "/app", "/app/*"]
       priority      = 10
     }
     archive-webhook = {
@@ -87,7 +89,7 @@ locals {
       AWS_SNS_ARCHIVE_ELIGIBLE_TOPIC       = aws_sns_topic.archive_eligible.arn
       AWS_SCHEDULER_GROUP_NAME             = aws_scheduler_schedule_group.archive_delay.name
       AWS_SCHEDULER_INVOCATION_ROLE_ARN    = aws_iam_role.scheduler_invocation.arn
-      ARCHIVE_DELAY_SECONDS                = "180"
+      ARCHIVE_DELAY_SECONDS                = tostring(var.archive_delay_seconds)
       RESTORER_JOBS_DIR                    = "/tmp/restorer-jobs"
       RESTORER_COMMAND                     = "python restore.py"
     }
@@ -96,32 +98,36 @@ locals {
       IDENTITY_SERVICE_URL          = local.identity_service_url
       AWS_DYNAMODB_ARCHIVE_TABLE    = aws_dynamodb_table.archive.name
       AWS_DYNAMODB_ARCHIVE_INDEX    = "user-index"
-      AWS_GLACIER_VAULT_NAME        = aws_glacier_vault.archive.name
+      AWS_S3_ARCHIVE_BUCKET         = aws_s3_bucket.archive.bucket
+      AWS_SNS_EXPECTED_TOPIC        = aws_sns_topic.archive_eligible.arn
     }
     thaw-webhook = {
       AWS_REGION_NAME             = var.aws_region
       AWS_DYNAMODB_ARCHIVE_TABLE  = aws_dynamodb_table.archive.name
       AWS_DYNAMODB_ARCHIVE_INDEX  = "user-index"
-      AWS_GLACIER_VAULT_NAME      = aws_glacier_vault.archive.name
-      AWS_SNS_RESTORE_TOPIC       = aws_sns_topic.restore.arn
+      AWS_S3_ARCHIVE_BUCKET       = aws_s3_bucket.archive.bucket
+      AWS_SNS_EXPECTED_TOPIC      = aws_sns_topic.subscription_activated.arn
     }
     notification-webhook = {
       AWS_REGION_NAME       = var.aws_region
       IDENTITY_SERVICE_URL  = local.identity_service_url
       MAIL_DEFAULT_SENDER   = var.mail_default_sender
-      JOB_DETAILS_URL_BASE  = var.job_details_url_base
+      JOB_DETAILS_URL_BASE  = "${local.public_url}/app/jobs/"
+      AWS_SNS_EXPECTED_TOPIC = aws_sns_topic.job_completed.arn
     }
     identity-api = {
       ACCOUNTS_DATABASE_HOST = aws_db_instance.accounts.address
       ACCOUNTS_DATABASE_NAME = var.db_name
       ACCOUNTS_DATABASE_USER = var.db_username
       GLOBUS_CLIENT_ID       = var.globus_client_id
-      GLOBUS_REDIRECT_URI    = var.globus_redirect_uri
+      GLOBUS_REDIRECT_URI    = "${local.public_url}/identity/callback"
+      COOKIE_SECURE          = tostring(local.https_enabled)
     }
     identity-webhook = {
       ACCOUNTS_DATABASE_HOST = aws_db_instance.accounts.address
       ACCOUNTS_DATABASE_NAME = var.db_name
       ACCOUNTS_DATABASE_USER = var.db_username
+      AWS_SNS_EXPECTED_TOPIC = aws_sns_topic.subscription_activated.arn
     }
     billing-api = {
       AWS_REGION_NAME                      = var.aws_region
@@ -133,14 +139,19 @@ locals {
 
   # Secrets Manager-backed environment variables per service.
   service_secrets = {
+    restoration-api      = { SESSION_SECRET = aws_secretsmanager_secret.session_secret.arn }
+    archive-webhook      = { SESSION_SECRET = aws_secretsmanager_secret.session_secret.arn }
+    notification-webhook = { SESSION_SECRET = aws_secretsmanager_secret.session_secret.arn }
     identity-api = {
       ACCOUNTS_DATABASE_PASSWORD = "${aws_db_instance.accounts.master_user_secret[0].secret_arn}:password::"
+      SESSION_SECRET = aws_secretsmanager_secret.session_secret.arn
       GLOBUS_CLIENT_SECRET       = aws_secretsmanager_secret.globus_client_secret.arn
     }
     identity-webhook = {
       ACCOUNTS_DATABASE_PASSWORD = "${aws_db_instance.accounts.master_user_secret[0].secret_arn}:password::"
     }
     billing-api = {
+      SESSION_SECRET = aws_secretsmanager_secret.session_secret.arn
       STRIPE_SECRET_KEY = aws_secretsmanager_secret.stripe_secret_key.arn
     }
   }
@@ -232,15 +243,55 @@ resource "aws_lb_listener" "http" {
   port              = 80
   protocol          = "HTTP"
 
+  # With a certificate, HTTP only redirects to HTTPS.
+  dynamic "default_action" {
+    for_each = local.https_enabled ? [1] : []
+    content {
+      type = "redirect"
+      redirect {
+        port        = "443"
+        protocol    = "HTTPS"
+        status_code = "HTTP_301"
+      }
+    }
+  }
+
   # No default backend - every real route is matched by a path-pattern rule
   # below; anything else gets a 404 rather than silently hitting one service.
+  dynamic "default_action" {
+    for_each = local.https_enabled ? [] : [1]
+    content {
+      type = "fixed-response"
+      fixed_response {
+        content_type = "text/plain"
+        message_body = "not found"
+        status_code  = "404"
+      }
+    }
+  }
+}
+
+resource "aws_lb_listener" "https" {
+  count             = local.https_enabled ? 1 : 0
+  load_balancer_arn = aws_lb.main.arn
+  port              = 443
+  protocol          = "HTTPS"
+  ssl_policy        = "ELBSecurityPolicy-TLS13-1-2-2021-06"
+  certificate_arn   = var.certificate_arn
+
   default_action {
     type = "fixed-response"
-
     fixed_response {
       content_type = "text/plain"
       message_body = "not found"
       status_code  = "404"
+    }
+  }
+
+  lifecycle {
+    precondition {
+      condition     = var.domain_name != ""
+      error_message = "domain_name must be set when certificate_arn is."
     }
   }
 }
@@ -267,7 +318,7 @@ resource "aws_lb_target_group" "this" {
 
 resource "aws_lb_listener_rule" "this" {
   for_each     = local.web_services
-  listener_arn = aws_lb_listener.http.arn
+  listener_arn = local.https_enabled ? aws_lb_listener.https[0].arn : aws_lb_listener.http.arn
   priority     = each.value.priority
 
   action {
@@ -307,7 +358,10 @@ resource "aws_ecs_service" "this" {
     }
   }
 
-  depends_on = [aws_lb_listener.http]
+  # The SNS subscriptions need the webhooks answering before they can confirm.
+  wait_for_steady_state = true
+
+  depends_on = [aws_lb_listener_rule.this, aws_nat_gateway.main, aws_route_table_association.private]
 }
 
 ### EOF

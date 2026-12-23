@@ -12,9 +12,11 @@ stripe_price_id   = "price_replace_me"
 
 globus_client_id     = "replace-me"
 globus_client_secret = "replace-me"
-globus_redirect_uri  = "http://replace-with-alb-dns/identity/callback"
 
 mail_default_sender  = "no-reply@photo.example.com"
-job_details_url_base = "http://replace-with-alb-dns/jobs"
+
+# HTTPS (strongly recommended before real users sign in)
+# domain_name     = "restore.example.com"
+# certificate_arn = "arn:aws:acm:..."
 
 image_tag = "latest"

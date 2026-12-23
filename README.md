@@ -38,10 +38,16 @@ inpaints thin scratches and dust, removes noise, corrects faded colour and lifts
 contrast. It does not rebuild missing faces or large tears. The worker runs it as
 a command, so a model-based tool can replace it without touching the services.
 
+## Sign-in and security
+
+- Identity signs users in with OAuth2 (Globus Auth) and issues a signed, HTTP-only session cookie. The APIs verify it and never trust a user ID sent by the client.
+- Webhooks accept only messages signed by SNS and sent from the expected topic.
+- Profiles can be read only by their owner, or by a service acting for them.
+
 ## Not finished
 
-- **Sign-in:** the API trusts an `X-User-Id` header, and the web page makes up an ID per browser. Don't expose it publicly like this.
-- **AWS:** the Terraform has not been applied from this repo.
+- **AWS:** `infra/deploy.sh` is ready, but the system has not been deployed from this repo yet.
+- **Paying for Premium:** the Billing API works with Stripe tokens, but the web page has no checkout form.
 
 ## Architecture
 
@@ -69,7 +75,7 @@ topology (one ECS Fargate service per deployable, standalone webhooks, one Lambd
 ![photo restoration architecture diagram](docs/architecture/diagram.svg)
 
 *Dashed orange arrows: EventBridge Scheduler firing after the retention window, and
-Glacier's retrieval-complete notification (see ADR-004). Not drawn: Notification and
+S3 announcing a finished Glacier retrieval (ADR-004, ADR-006). Not drawn: Notification and
 the Archive Webhook also call Identity's profile API like Restoration does — all three
 fail safe rather than trust a client-supplied role.*
 
@@ -78,7 +84,7 @@ infrastructure utilities (AWS clients, config, logging).
 
 ## AWS services
 
-S3, DynamoDB, Glacier, RDS/Postgres, SNS/SQS, Lambda, SES, EventBridge Scheduler,
+S3 (including the Glacier storage class), DynamoDB, RDS/Postgres, SNS/SQS, Lambda, SES, EventBridge Scheduler,
 ECS Fargate, Secrets Manager.
 
 ## Tech stack

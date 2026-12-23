@@ -27,4 +27,19 @@ resource "aws_secretsmanager_secret_version" "globus_client_secret" {
   secret_string = var.globus_client_secret
 }
 
+# Signs session tokens (common/session.py). Generated here; nobody needs to know it.
+resource "random_password" "session_secret" {
+  length  = 64
+  special = false
+}
+
+resource "aws_secretsmanager_secret" "session_secret" {
+  name = "${var.project_name}-${var.environment}-session-secret"
+}
+
+resource "aws_secretsmanager_secret_version" "session_secret" {
+  secret_id     = aws_secretsmanager_secret.session_secret.id
+  secret_string = random_password.session_secret.result
+}
+
 ### EOF

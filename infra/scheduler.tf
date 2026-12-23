@@ -9,7 +9,7 @@
 # it can't create the individual per-job schedules themselves, since each
 # one needs a job-specific target time that only exists at runtime. That
 # per-job `CreateSchedule` call is application code the Restoration worker
-# makes when a job completes (not yet wired up - see infra/README.md).
+# makes when a job completes.
 #
 # Author: Taleh Malikov
 ##

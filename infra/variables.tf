@@ -95,16 +95,22 @@ variable "mail_default_sender" {
   default     = "no-reply@photo.example.com"
 }
 
-variable "job_details_url_base" {
-  description = "Base URL the Notification service links to in completion emails"
+variable "domain_name" {
+  description = "Domain the site is served from, e.g. restore.example.com. Set together with certificate_arn to turn on HTTPS"
   type        = string
-  default     = "https://photo.example.com/jobs"
+  default     = ""
 }
 
-variable "web_origin" {
-  description = "Origin the web page is served from; the only one allowed to upload to the inputs bucket"
+variable "certificate_arn" {
+  description = "ACM certificate for domain_name. Without it the site is plain HTTP, which is only fit for a short test"
   type        = string
-  default     = "https://photo.example.com"
+  default     = ""
+}
+
+variable "archive_delay_seconds" {
+  description = "How long free users can download a result before it's archived"
+  type        = number
+  default     = 180
 }
 
 # --- Third-party secrets (no defaults - supply via terraform.tfvars or a secure var source) ---
@@ -131,11 +137,6 @@ variable "globus_client_secret" {
   description = "Globus Auth OAuth2 client secret used by Identity"
   type        = string
   sensitive   = true
-}
-
-variable "globus_redirect_uri" {
-  description = "OAuth2 redirect URI registered with Globus Auth"
-  type        = string
 }
 
 # --- Compute ---
