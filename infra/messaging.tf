@@ -62,11 +62,11 @@ resource "aws_sqs_queue" "job_requests_dlq" {
 
 resource "aws_sqs_queue" "job_requests" {
   name                       = "${var.project_name}-${var.environment}-job-requests"
-  visibility_timeout_seconds = 900 # restorer runs can take a while; keep this above worst-case run time
+  visibility_timeout_seconds = 900 # must stay well above the worker's RESTORER_TIMEOUT_SECONDS (600), see its _claim method
 
   redrive_policy = jsonencode({
     deadLetterTargetArn = aws_sqs_queue.job_requests_dlq.arn
-    maxReceiveCount      = 5
+    maxReceiveCount      = 5 # keep above the worker's MAX_ATTEMPTS (3)
   })
 }
 

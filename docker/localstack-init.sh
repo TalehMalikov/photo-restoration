@@ -55,7 +55,7 @@ for topic in job-requests job-completed subscription-activated archive-eligible 
 done
 
 # --- SQS: job-requests queue, subscribed to the job-requests SNS topic ---
-awslocal sqs create-queue --queue-name photo-job-requests --region "$REGION"
+awslocal sqs create-queue --queue-name photo-job-requests --attributes VisibilityTimeout=120 --region "$REGION"
 
 QUEUE_ARN=$(awslocal sqs get-queue-attributes \
   --queue-url http://localhost:4566/000000000000/photo-job-requests \

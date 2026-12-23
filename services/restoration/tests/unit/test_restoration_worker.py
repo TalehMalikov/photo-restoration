@@ -7,12 +7,16 @@
 # Author: Taleh Malikov
 ##
 
+import json
+import subprocess
 from datetime import datetime, timezone
-from unittest.mock import patch
+from unittest.mock import Mock, patch
+
+import pytest
 
 from services.restoration.domain.job import Job
 from services.restoration.domain.value_objects import InputFile, JobStatus
-from services.restoration.presentation.worker.restoration_worker import RestorationWorker
+from services.restoration.presentation.worker.restoration_worker import MAX_ATTEMPTS, RestorationWorker
 from services.restoration.tests.fakes import FakeArchiveScheduler, FakeFileStorage, FakeJobEventPublisher, FakeJobRepository
 from shared_kernel.job_id import JobId
 from shared_kernel.user_id import UserId
@@ -102,3 +106,93 @@ def test_run_job_does_not_notify_or_schedule_on_failure(tmp_path):
     assert archive_scheduler.scheduled == []
 
 ### EOF
+
+
+@pytest.fixture
+def queued(tmp_path):
+    """A worker with one submitted job, and a way to deliver that job's message."""
+    input_file = InputFile(file_name="input.jpg", size_bytes=10, s3_bucket="inputs-bucket", s3_key="u1/j1/input.jpg")
+    job = Job.submit(
+        job_id=JobId.new(), user_id=UserId.from_string("u1"), input_file=input_file, submit_time=datetime.now(timezone.utc)
+    )
+    repository = FakeJobRepository()
+    repository.save(job)
+    file_storage = FakeFileStorage()
+    file_storage.objects[input_file.s3_key] = b"\xff\xd8\xfforiginal"
+    worker = _build_worker(tmp_path, repository, file_storage, FakeJobEventPublisher(), FakeArchiveScheduler())
+    worker.sqs = Mock()
+
+    def deliver(attempt, restorer=_restorer_run):
+        worker.sqs.receive_message.return_value = {
+            "Messages": [
+                {
+                    "Body": json.dumps({"job_id": job.job_id.value}),
+                    "ReceiptHandle": "receipt",
+                    "Attributes": {"ApproximateReceiveCount": str(attempt)},
+                }
+            ]
+        }
+        with patch("subprocess.run", side_effect=restorer):
+            worker.poll_once()
+
+    return worker, job, deliver
+
+
+def _status(worker, job):
+    return worker.job_repository.jobs[job.job_id.value].status
+
+
+def test_a_job_is_finished_after_its_worker_died(queued):
+    worker, job, deliver = queued
+    with pytest.raises(SystemExit):
+        deliver(1, restorer=SystemExit)
+    assert _status(worker, job) == JobStatus.RUNNING
+    worker.sqs.delete_message.assert_not_called()
+
+    deliver(2)
+
+    assert _status(worker, job) == JobStatus.COMPLETED
+    assert len(worker.event_publisher.completed) == 1
+    worker.sqs.delete_message.assert_called_once()
+
+
+def test_a_job_that_keeps_killing_workers_ends_as_failed(queued):
+    worker, job, deliver = queued
+    for attempt in range(1, MAX_ATTEMPTS):
+        with pytest.raises(SystemExit):
+            deliver(attempt, restorer=SystemExit)
+
+    deliver(MAX_ATTEMPTS)
+
+    assert _status(worker, job) == JobStatus.FAILED
+    worker.sqs.delete_message.assert_called_once()
+
+
+def test_a_duplicate_message_does_not_disturb_a_running_job(queued):
+    worker, job, deliver = queued
+    worker.job_repository.jobs[job.job_id.value].status = JobStatus.RUNNING
+
+    deliver(1)
+
+    assert _status(worker, job) == JobStatus.RUNNING
+    assert worker.event_publisher.completed == []
+
+
+def test_a_finished_job_is_not_run_again(queued):
+    worker, job, deliver = queued
+    deliver(1)
+    deliver(2)
+    assert len(worker.event_publisher.completed) == 1
+
+
+def test_the_message_stays_queued_when_the_status_cannot_be_saved(queued):
+    worker, _, deliver = queued
+    with patch.object(worker.job_repository, "update", return_value="dynamodb update error"):
+        deliver(1)
+    worker.sqs.delete_message.assert_not_called()
+
+
+def test_a_restorer_that_hangs_fails_the_job(queued):
+    worker, job, deliver = queued
+    deliver(1, restorer=subprocess.TimeoutExpired("restore", 600))
+    assert _status(worker, job) == JobStatus.FAILED

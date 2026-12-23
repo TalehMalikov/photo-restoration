@@ -2,6 +2,8 @@
 
 [![CI](https://github.com/TalehMalikov/photo-restoration/actions/workflows/ci.yml/badge.svg)](https://github.com/TalehMalikov/photo-restoration/actions/workflows/ci.yml)
 
+**Live site: https://restore.tmalikov.com** (the restorer and the system design; the full AWS system below runs locally)
+
 Cloud-native photo restoration service on AWS — five independently deployable
 microservices (DDD + Clean Architecture). Users upload old photos,
 track each job, compare and download the restored version, and manage a Free/Premium subscription.

@@ -40,6 +40,12 @@ places, or the archive record lingers longer than it should - never a lost file.
 per-item failures rather than aborting the whole batch (see ADR-004) - one bad archive
 shouldn't block the rest.
 
+**`RestorationWorker`** (`services/restoration/presentation/worker/restoration_worker.py`):
+deletes a job's message only once the outcome is saved. If a worker dies partway, SQS
+delivers the message again and the next worker resumes the job; on the third attempt it is
+marked `FAILED`, so no job stays `RUNNING` forever. Redelivery is proof that the first
+worker died because the restorer's time limit is shorter than the visibility timeout.
+
 **Fail-safe direction on cross-service lookup failures** is chosen by the actual cost of
 being wrong, not a blanket default - the same *shape* of problem (a dependency call can fail)
 gets opposite answers depending on what each mistake actually costs:

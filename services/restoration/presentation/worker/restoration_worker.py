@@ -23,6 +23,15 @@ from shared_kernel.job_id import JobId
 
 logger = get_logger(__name__)
 
+# A job whose worker keeps dying is marked FAILED on this attempt. Keep it
+# below the queue's maxReceiveCount, or the message moves to the dead-letter
+# queue first and the job stays RUNNING forever.
+MAX_ATTEMPTS = 3
+
+
+class RetryLater(Exception):
+    """The job's outcome couldn't be saved, so its message must stay in the queue."""
+
 
 def build_worker():
     """
@@ -54,6 +63,8 @@ def build_worker():
         restorer_command=get_env("RESTORER_COMMAND", default="python restore.py"),
         # 3-minute free-tier retention window (see ADR-003).
         archive_delay_seconds=int(get_env("ARCHIVE_DELAY_SECONDS", default="180")),
+        # Must stay well below the queue's visibility timeout (see _claim).
+        restorer_timeout_seconds=int(get_env("RESTORER_TIMEOUT_SECONDS", default="600")),
     )
 
 
@@ -76,6 +87,7 @@ class RestorationWorker:
         jobs_dir,
         restorer_command,
         archive_delay_seconds,
+        restorer_timeout_seconds=600,
     ):
         """
         :param sqs: boto3 SQS client
@@ -88,6 +100,7 @@ class RestorationWorker:
         :param jobs_dir: local directory to stage job files in
         :param restorer_command: shell command used to run the restorer (e.g. "python restore.py")
         :param archive_delay_seconds: seconds to wait before a completed job becomes archive-eligible
+        :param restorer_timeout_seconds: seconds the restorer may run before the job fails
         """
         self.sqs = sqs
         self.job_repository = job_repository
@@ -99,13 +112,20 @@ class RestorationWorker:
         self.jobs_dir = jobs_dir
         self.restorer_command = restorer_command
         self.archive_delay_seconds = archive_delay_seconds
+        self.restorer_timeout_seconds = restorer_timeout_seconds
 
     def poll_once(self):
         """
-        Reads up to 10 messages from SQS and processes each one.
+        Reads one message from SQS and processes it. Only one, because a
+        message waiting behind a slow job could time out and be redelivered.
         :return: number of messages processed
         """
-        response = self.sqs.receive_message(QueueUrl=self.queue_url, MaxNumberOfMessages=10, WaitTimeSeconds=10)
+        response = self.sqs.receive_message(
+            QueueUrl=self.queue_url,
+            MaxNumberOfMessages=1,
+            WaitTimeSeconds=10,
+            AttributeNames=["ApproximateReceiveCount"],
+        )
         messages = response.get("Messages", [])
         for message in messages:
             self._process_message(message)
@@ -114,7 +134,8 @@ class RestorationWorker:
     def _process_message(self, message):
         """
         Handles a single SQS message: parses it, runs the job, and deletes
-        the message from the queue when done (success or failure).
+        the message from the queue once the outcome is saved (success or
+        failure). Otherwise SQS delivers it again after the visibility timeout.
         :param message: raw SQS message
         """
         try:
@@ -125,33 +146,35 @@ class RestorationWorker:
             self._delete_message(message["ReceiptHandle"])
             return
 
-        error = self._run_job(data)
+        attempt = int(message.get("Attributes", {}).get("ApproximateReceiveCount", 1))
+        try:
+            error = self._run_job(data, attempt)
+        except RetryLater as e:
+            logger.error(f"leaving message in the queue: {e}")
+            return
         if error:
             logger.error(error)
 
         self._delete_message(message["ReceiptHandle"])
 
-    def _run_job(self, data):
+    def _run_job(self, data, attempt=1):
         """
         Runs a single restoration job end to end: marks it RUNNING, downloads
         the input file, invokes the restorer, uploads results, and marks
         the job COMPLETED or FAILED.
         :param data: parsed job-submitted event data
+        :param attempt: how many times SQS has delivered this message
         :return: error message on failure, or None on success
+        :raises RetryLater: if the job's status couldn't be read or saved
         """
         job_id = JobId.from_string(data["job_id"])
         error, job = self.job_repository.get_by_id(job_id)
         if error:
-            return error
+            raise RetryLater(error)
         if job is None:
             return f"job {job_id.value} not found"
 
-        try:
-            job.start()
-        except Exception as e:
-            return f"could not start job {job_id.value}: {e}"
-
-        error = self.job_repository.update(job, expected_status=JobStatus.PENDING)
+        error = self._claim(job, attempt)
         if error:
             return error
 
@@ -185,7 +208,7 @@ class RestorationWorker:
 
         error = self.job_repository.update(job, expected_status=JobStatus.RUNNING)
         if error:
-            return error
+            raise RetryLater(error)
 
         # The restoration itself has definitively succeeded and is persisted
         # by this point - a hiccup in either of these two downstream,
@@ -193,6 +216,34 @@ class RestorationWorker:
         # (same reasoning as Billing's best-effort event publish, ADR-005).
         self._notify_completion(job)
         self._schedule_archive_check(job, s3_key_result_file)
+        return None
+
+    def _claim(self, job, attempt):
+        """
+        Takes ownership of a job: starts a PENDING one, or resumes one whose
+        worker died. A redelivered message for a RUNNING job means its worker
+        never finished: the restorer's time limit is shorter than the
+        visibility timeout, so a living worker would have deleted it by now.
+        :param job: the Job to work on
+        :param attempt: how many times SQS has delivered the message
+        :return: error message if the job shouldn't be run, or None to go ahead
+        :raises RetryLater: if the new status couldn't be saved
+        """
+        if job.status == JobStatus.RUNNING and attempt > 1:
+            if attempt >= MAX_ATTEMPTS:
+                self._mark_failed(job)
+                return f"job {job.job_id.value} failed: its worker died {attempt - 1} times"
+            logger.info(f"resuming job {job.job_id.value}, attempt {attempt}")
+            return None
+
+        try:
+            job.start()
+        except Exception as e:
+            return f"could not start job {job.job_id.value}: {e}"
+
+        error = self.job_repository.update(job, expected_status=JobStatus.PENDING)
+        if error:
+            raise RetryLater(error)
         return None
 
     def _notify_completion(self, job):
@@ -249,10 +300,11 @@ class RestorationWorker:
                     stdout=log_file,
                     stderr=subprocess.STDOUT,
                     check=True,
+                    timeout=self.restorer_timeout_seconds,
                 )
             result_path = f"{input_path}.restored.jpg"
             return None, result_path, log_path
-        except subprocess.CalledProcessError as e:
+        except (subprocess.CalledProcessError, subprocess.TimeoutExpired) as e:
             return f"restorer process failed: {e}", None, None
 
     def _upload_outputs(self, job, result_path, log_path):
@@ -291,10 +343,9 @@ class RestorationWorker:
 
     def _mark_failed(self, job):
         """
-        Best-effort attempt to mark a job FAILED after a processing error.
-        Failures here are logged but not raised further - we're already
-        handling one error and don't want to lose it to a second.
+        Marks a job FAILED after a processing error.
         :param job: the Job to mark as failed
+        :raises RetryLater: if the status couldn't be saved
         """
         try:
             job.fail()
@@ -304,7 +355,7 @@ class RestorationWorker:
 
         error = self.job_repository.update(job, expected_status=JobStatus.RUNNING)
         if error:
-            logger.error(f"failed to persist FAILED status for job {job.job_id.value}: {error}")
+            raise RetryLater(f"failed to persist FAILED status for job {job.job_id.value}: {error}")
 
     def _delete_message(self, receipt_handle):
         """

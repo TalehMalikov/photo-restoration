@@ -105,6 +105,7 @@ services:
       AWS_SCHEDULER_INVOCATION_ROLE_ARN: arn:aws:iam::000000000000:role/photo-scheduler-invocation
       ARCHIVE_DELAY_SECONDS: ${ARCHIVE_DELAY_SECONDS:-180}
       RESTORER_JOBS_DIR: /tmp/restorer-jobs
+      RESTORER_TIMEOUT_SECONDS: "90" # below the local queue's 120-second visibility timeout
 
   archive-webhook:
     build:
