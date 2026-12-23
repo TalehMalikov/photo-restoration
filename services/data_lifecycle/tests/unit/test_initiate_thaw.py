@@ -27,7 +27,7 @@ def test_thaws_with_expedited_when_available():
     result = make_archived(owner)
     repo.save(result)
 
-    use_case = InitiateThaw(archive_repository=repo, cold_storage=FakeColdStorage(), vault_name="photo-vault", restore_sns_topic="arn:restore")
+    use_case = InitiateThaw(archive_repository=repo, cold_storage=FakeColdStorage(), archive_bucket="photo-archive")
     error = use_case.execute(owner)
 
     assert error is None
@@ -46,7 +46,7 @@ def test_falls_back_to_standard_when_expedited_unavailable():
     cold_storage = FakeColdStorage()
     cold_storage.fail_tiers = {RetrievalTier.EXPEDITED}
 
-    use_case = InitiateThaw(archive_repository=repo, cold_storage=cold_storage, vault_name="photo-vault", restore_sns_topic="arn:restore")
+    use_case = InitiateThaw(archive_repository=repo, cold_storage=cold_storage, archive_bucket="photo-archive")
     error = use_case.execute(owner)
 
     assert error is None
@@ -60,15 +60,15 @@ def test_skips_results_that_are_already_thawing():
     owner = UserId.from_string("user-1")
     repo = FakeArchiveRepository()
     result = make_archived(owner)
-    result.begin_thaw(glacier_job_id="retrieval-1", tier=RetrievalTier.EXPEDITED)
+    result.begin_thaw(tier=RetrievalTier.EXPEDITED)
     repo.save(result)
 
     cold_storage = FakeColdStorage()
-    use_case = InitiateThaw(archive_repository=repo, cold_storage=cold_storage, vault_name="photo-vault", restore_sns_topic="arn:restore")
+    use_case = InitiateThaw(archive_repository=repo, cold_storage=cold_storage, archive_bucket="photo-archive")
     error = use_case.execute(owner)
 
     assert error is None
-    assert len(cold_storage.retrievals) == 0
+    assert cold_storage.retrieved == set()
 
 
 def test_continues_when_one_result_fails_both_tiers():
@@ -81,7 +81,7 @@ def test_continues_when_one_result_fails_both_tiers():
     cold_storage = FakeColdStorage()
     cold_storage.fail_tiers = {RetrievalTier.EXPEDITED, RetrievalTier.STANDARD}
 
-    use_case = InitiateThaw(archive_repository=repo, cold_storage=cold_storage, vault_name="photo-vault", restore_sns_topic="arn:restore")
+    use_case = InitiateThaw(archive_repository=repo, cold_storage=cold_storage, archive_bucket="photo-archive")
     error = use_case.execute(owner)
 
     assert error is None

@@ -31,7 +31,6 @@ class ArchivedResult:
     s3_key_result_file: str
     glacier_archive_id: str
     status: ArchivedResultStatus
-    glacier_job_id: str | None = None
     retrieval_tier: RetrievalTier | None = None
 
     @staticmethod
@@ -42,7 +41,7 @@ class ArchivedResult:
         :param job_id: ID of the job whose result was archived
         :param user_id: ID of the job's owner
         :param s3_key_result_file: S3 key the file lived at before archiving (needed to restore it later)
-        :param glacier_archive_id: ID Glacier assigned to the archived object
+        :param glacier_archive_id: ID the file is stored under in cold storage
         :return: a new ArchivedResult in ARCHIVED status
         """
         return ArchivedResult(
@@ -53,18 +52,16 @@ class ArchivedResult:
             status=ArchivedResultStatus.ARCHIVED,
         )
 
-    def begin_thaw(self, glacier_job_id, tier):
+    def begin_thaw(self, tier):
         """
-        Moves the result from ARCHIVED to THAWING, recording which Glacier
-        retrieval job and tier were used.
-        :param glacier_job_id: ID Glacier assigned to the retrieval job
+        Moves the result from ARCHIVED to THAWING, recording which
+        retrieval tier was used.
         :param tier: RetrievalTier used for this attempt
         :raises InvalidArchiveTransitionError: if not currently ARCHIVED
         """
         if self.status != ArchivedResultStatus.ARCHIVED:
             raise InvalidArchiveTransitionError(f"cannot begin thaw on result in {self.status} status")
         self.status = ArchivedResultStatus.THAWING
-        self.glacier_job_id = glacier_job_id
         self.retrieval_tier = tier
 
 ### EOF

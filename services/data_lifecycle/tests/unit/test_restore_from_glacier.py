@@ -21,30 +21,31 @@ def test_restores_file_deletes_archive_and_removes_record():
     repo = FakeArchiveRepository()
     repo.save(result)
     cold_storage = FakeColdStorage()
-    cold_storage.retrievals["retrieval-1"] = b"restored data"
+    cold_storage.archives["archive-1"] = b"restored data"
+    cold_storage.retrieved.add("archive-1")
     file_storage = FakeFileStorage()
 
     use_case = RestoreFromGlacier(
-        archive_repository=repo, cold_storage=cold_storage, file_storage=file_storage, vault_name="photo-vault", results_bucket="photo-results"
+        archive_repository=repo, cold_storage=cold_storage, file_storage=file_storage, archive_bucket="photo-archive", results_bucket="photo-results"
     )
-    error = use_case.execute(job_id=job_id, glacier_job_id="retrieval-1")
+    error = use_case.execute(job_id=job_id)
 
     assert error is None
     assert file_storage.objects[("photo-results", "key")] == b"restored data"
-    assert "archive-1" in cold_storage.deleted_archives
+    assert cold_storage.archives == {}
     assert job_id.value not in repo.records
 
 
-def test_returns_error_when_no_archive_record_found():
-    """If there's no archive record for the job, restore fails cleanly."""
+def test_repeated_event_after_restore_is_harmless():
+    """Events can arrive twice: with no archive record left, there is nothing to do."""
     use_case = RestoreFromGlacier(
         archive_repository=FakeArchiveRepository(),
         cold_storage=FakeColdStorage(),
         file_storage=FakeFileStorage(),
-        vault_name="photo-vault",
+        archive_bucket="photo-archive",
         results_bucket="photo-results",
     )
-    error = use_case.execute(job_id=JobId.new(), glacier_job_id="retrieval-1")
-    assert error is not None
+    error = use_case.execute(job_id=JobId.new())
+    assert error is None
 
 ### EOF

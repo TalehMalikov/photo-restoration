@@ -27,24 +27,22 @@ def test_archive_creates_result_in_archived_status():
     """A newly archived result starts out ARCHIVED, with no thaw info set."""
     result = make_archived_result()
     assert result.status == ArchivedResultStatus.ARCHIVED
-    assert result.glacier_job_id is None
     assert result.retrieval_tier is None
 
 
 def test_begin_thaw_moves_archived_to_thawing():
     """begin_thaw() moves an ARCHIVED result to THAWING and records the retrieval details."""
     result = make_archived_result()
-    result.begin_thaw(glacier_job_id="retrieval-1", tier=RetrievalTier.EXPEDITED)
+    result.begin_thaw(tier=RetrievalTier.EXPEDITED)
     assert result.status == ArchivedResultStatus.THAWING
-    assert result.glacier_job_id == "retrieval-1"
     assert result.retrieval_tier == RetrievalTier.EXPEDITED
 
 
 def test_begin_thaw_raises_if_not_archived():
     """begin_thaw() refuses to run on a result that's already thawing."""
     result = make_archived_result()
-    result.begin_thaw(glacier_job_id="retrieval-1", tier=RetrievalTier.EXPEDITED)
+    result.begin_thaw(tier=RetrievalTier.EXPEDITED)
     with pytest.raises(InvalidArchiveTransitionError):
-        result.begin_thaw(glacier_job_id="retrieval-2", tier=RetrievalTier.STANDARD)
+        result.begin_thaw(tier=RetrievalTier.STANDARD)
 
 ### EOF

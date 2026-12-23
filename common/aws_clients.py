@@ -76,14 +76,6 @@ def sqs_client(region_name):
     return boto3.client("sqs", region_name=region_name, endpoint_url=_endpoint_url())
 
 
-def glacier_client(region_name):
-    """
-    :param region_name: AWS region
-    :return: a boto3 Glacier client
-    """
-    return boto3.client("glacier", region_name=region_name, endpoint_url=_endpoint_url())
-
-
 def ses_client(region_name):
     """
     :param region_name: AWS region

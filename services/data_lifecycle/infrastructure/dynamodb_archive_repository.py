@@ -27,8 +27,6 @@ def _to_item(archived_result):
         "glacier_archive_id": archived_result.glacier_archive_id,
         "archive_status": archived_result.status.value,
     }
-    if archived_result.glacier_job_id:
-        item["glacier_job_id"] = archived_result.glacier_job_id
     if archived_result.retrieval_tier:
         item["retrieval_tier"] = archived_result.retrieval_tier.value
     return item
@@ -45,7 +43,6 @@ def _to_archived_result(item):
         s3_key_result_file=item["s3_key_result_file"],
         glacier_archive_id=item["glacier_archive_id"],
         status=ArchivedResultStatus(item["archive_status"]),
-        glacier_job_id=item.get("glacier_job_id"),
         retrieval_tier=RetrievalTier(item["retrieval_tier"]) if item.get("retrieval_tier") else None,
     )
 
@@ -101,11 +98,13 @@ class DynamoDbArchiveRepository(ArchiveRepository):
 
     def update(self, archived_result):
         """
+        Only updates a record that still exists: if a restore finished (and
+        deleted the record) first, writing it back would leave a ghost.
         :param archived_result: the ArchivedResult with updated fields
         :return: error message on failure, or None on success
         """
         try:
-            self.table.put_item(Item=_to_item(archived_result))
+            self.table.put_item(Item=_to_item(archived_result), ConditionExpression="attribute_exists(job_id)")
             return None
         except ClientError as e:
             return f"dynamodb update error: {str(e)}"

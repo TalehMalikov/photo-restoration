@@ -9,43 +9,43 @@ from abc import ABC, abstractmethod
 
 
 class ColdStorage(ABC):
-    """Archives and retrieves objects in low-cost, high-latency storage (Glacier)."""
+    """Archives and retrieves objects in low-cost, high-latency storage (S3's Glacier storage class)."""
 
     @abstractmethod
-    def archive(self, vault_name, data):
+    def archive(self, archive_bucket, archive_id, data):
         """
-        :param vault_name: destination Glacier vault
+        :param archive_bucket: bucket archives are kept in
+        :param archive_id: ID to store the archive under
         :param data: bytes to archive
-        :return: error message on failure, or the new archive ID on success
+        :return: error message on failure, or None on success
         """
         ...
 
     @abstractmethod
-    def initiate_retrieval(self, vault_name, archive_id, tier, sns_topic, description):
+    def begin_retrieval(self, archive_bucket, archive_id, tier):
         """
-        Starts an asynchronous retrieval job. Glacier notifies sns_topic when it's done.
-        :param vault_name: source Glacier vault
+        Starts an asynchronous retrieval. The bucket announces completion on
+        the restore topic, which is what triggers the restore Lambda.
+        :param archive_bucket: bucket archives are kept in
         :param archive_id: ID of the archive to retrieve
         :param tier: RetrievalTier to request (Expedited or Standard)
-        :param sns_topic: ARN of the SNS topic Glacier should notify on completion
-        :param description: text description attached to the retrieval job (we use it to carry the job_id)
-        :return: error message on failure, or the retrieval job ID on success
+        :return: error message on failure, or None on success
         """
         ...
 
     @abstractmethod
-    def get_retrieval_output(self, vault_name, glacier_job_id):
+    def read_retrieved(self, archive_bucket, archive_id):
         """
-        :param vault_name: source Glacier vault
-        :param glacier_job_id: ID of the completed retrieval job
-        :return: error message on failure, or the retrieved bytes on success
+        :param archive_bucket: bucket archives are kept in
+        :param archive_id: ID of an archive whose retrieval has completed
+        :return: (error message, None) on failure, or (None, bytes) on success
         """
         ...
 
     @abstractmethod
-    def delete_archive(self, vault_name, archive_id):
+    def delete_archive(self, archive_bucket, archive_id):
         """
-        :param vault_name: Glacier vault the archive lives in
+        :param archive_bucket: bucket archives are kept in
         :param archive_id: ID of the archive to delete
         :return: error message on failure, or None on success
         """

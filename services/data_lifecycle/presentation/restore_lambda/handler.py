@@ -7,7 +7,7 @@
 
 import json
 
-from common.aws_clients import dynamodb_resource, glacier_client, s3_client
+from common.aws_clients import dynamodb_resource, s3_client
 from common.config import get_env
 from common.logging import get_logger
 from services.data_lifecycle.application.restore_from_glacier import RestoreFromGlacier
@@ -30,45 +30,52 @@ def _build_use_case():
             get_env("AWS_DYNAMODB_ARCHIVE_TABLE", required=True),
             get_env("AWS_DYNAMODB_ARCHIVE_INDEX", required=True),
         ),
-        cold_storage=GlacierColdStorage(glacier_client(region)),
+        cold_storage=GlacierColdStorage(s3_client(region)),
         file_storage=S3FileStorage(s3_client(region)),
-        vault_name=get_env("AWS_GLACIER_VAULT_NAME", required=True),
+        archive_bucket=get_env("AWS_S3_ARCHIVE_BUCKET", required=True),
         results_bucket=get_env("AWS_S3_RESULTS_BUCKET", required=True),
     )
 
 
-def lambda_handler(event, context):
+def _completed_job_ids(event):
     """
-    Entry point AWS Lambda calls when Glacier's retrieval-complete SNS
-    notification fires. Processes every record in the event.
-
-    Relies on `description` (set to the job_id when InitiateThaw called
-    initiate_retrieval) coming back as `JobDescription` in Glacier's
-    notification - that's how this handler knows which job to restore.
-
-    :param event: the Lambda event (an SNS notification wrapped in Records)
-    :param context: the Lambda context object (unused)
+    :param event: the Lambda event (SNS records, each wrapping an S3 event)
+    :return: job IDs whose archive has finished being retrieved
     """
-    use_case = _build_use_case()
-
     for record in event.get("Records", []):
         try:
-            message = json.loads(record["Sns"]["Message"])
+            s3_event = json.loads(record["Sns"]["Message"])
         except (json.JSONDecodeError, KeyError) as e:
             logger.error(f"failed to parse sns message: {e}")
             continue
+        # S3 also sends a test event, with no Records, when notifications are set up.
+        for s3_record in s3_event.get("Records", []):
+            if s3_record.get("eventName", "").endswith("ObjectRestore:Completed"):
+                yield s3_record["s3"]["object"]["key"]
 
-        glacier_job_id = message.get("JobId")
-        job_id_str = message.get("JobDescription")
 
-        if not glacier_job_id or not job_id_str:
-            logger.error(f"missing required fields in message: {message}")
-            continue
+def lambda_handler(event, context):
+    """
+    Entry point AWS Lambda calls when S3 announces that an archived object
+    has been retrieved. Archives are keyed by job ID (see
+    ArchiveFreeUserResult), so the object key says which job to restore.
 
-        error = use_case.execute(job_id=JobId.from_string(job_id_str), glacier_job_id=glacier_job_id)
+    :param event: the Lambda event (an SNS notification wrapped in Records)
+    :param context: the Lambda context object (unused)
+    :raises RuntimeError: if any restore failed, so Lambda retries it
+    """
+    use_case = _build_use_case()
+    failed = []
+
+    for job_id in _completed_job_ids(event):
+        error = use_case.execute(job_id=JobId.from_string(job_id))
         if error:
-            logger.error(f"restore failed for job {job_id_str}: {error}")
+            logger.error(f"restore failed for job {job_id}: {error}")
+            failed.append(job_id)
         else:
-            logger.info(f"restore succeeded for job {job_id_str}")
+            logger.info(f"restore succeeded for job {job_id}")
+
+    if failed:
+        raise RuntimeError(f"restore failed for jobs: {', '.join(failed)}")
 
 ### EOF

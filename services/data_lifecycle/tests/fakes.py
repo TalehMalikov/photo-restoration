@@ -39,33 +39,25 @@ class FakeColdStorage:
 
     def __init__(self):
         self.archives = {}
-        self.retrievals = {}
-        self.deleted_archives = []
+        self.retrieved = set()
         self.fail_tiers = set()
-        self._next_archive_id = 0
-        self._next_job_id = 0
 
-    def archive(self, vault_name, data):
-        self._next_archive_id += 1
-        archive_id = f"archive-{self._next_archive_id}"
+    def archive(self, archive_bucket, archive_id, data):
         self.archives[archive_id] = data
-        return None, archive_id
+        return None
 
-    def initiate_retrieval(self, vault_name, archive_id, tier, sns_topic, description):
+    def begin_retrieval(self, archive_bucket, archive_id, tier):
         if tier in self.fail_tiers:
-            return f"{tier.value} retrieval unavailable", None
-        self._next_job_id += 1
-        glacier_job_id = f"retrieval-{self._next_job_id}"
-        self.retrievals[glacier_job_id] = self.archives.get(archive_id)
-        return None, glacier_job_id
+            return f"{tier.value} retrieval unavailable"
+        self.retrieved.add(archive_id)
+        return None
 
-    def get_retrieval_output(self, vault_name, glacier_job_id):
-        if glacier_job_id not in self.retrievals:
-            return f"not found: {glacier_job_id}", None
-        return None, self.retrievals[glacier_job_id]
+    def read_retrieved(self, archive_bucket, archive_id):
+        if archive_id not in self.retrieved:
+            return f"not retrieved: {archive_id}", None
+        return None, self.archives[archive_id]
 
-    def delete_archive(self, vault_name, archive_id):
-        self.deleted_archives.append(archive_id)
+    def delete_archive(self, archive_bucket, archive_id):
         self.archives.pop(archive_id, None)
         return None
 

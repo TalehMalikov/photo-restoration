@@ -70,14 +70,23 @@ def test_update_persists_thawing_transition(repository):
     archived = _new_archived_result()
     repository.save(archived)
 
-    archived.begin_thaw(glacier_job_id="glacier-job-1", tier=RetrievalTier.EXPEDITED)
+    archived.begin_thaw(tier=RetrievalTier.EXPEDITED)
     error = repository.update(archived)
     assert error is None
 
     _, fetched = repository.get_by_job_id(archived.job_id)
     assert fetched.status == ArchivedResultStatus.THAWING
-    assert fetched.glacier_job_id == "glacier-job-1"
     assert fetched.retrieval_tier == RetrievalTier.EXPEDITED
+
+
+def test_update_does_not_resurrect_a_deleted_record(repository):
+    archived = _new_archived_result()
+    repository.save(archived)
+    repository.delete(archived.job_id)
+
+    archived.begin_thaw(tier=RetrievalTier.EXPEDITED)
+    assert repository.update(archived) is not None
+    assert repository.get_by_job_id(archived.job_id) == (None, None)
 
 
 def test_list_by_user_queries_the_gsi(repository):

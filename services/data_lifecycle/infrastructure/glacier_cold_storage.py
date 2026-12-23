@@ -1,6 +1,8 @@
 # glacier_cold_storage.py
 #
-# ColdStorage implementation backed by Glacier
+# ColdStorage implementation backed by S3's Glacier Flexible Retrieval
+# storage class (AWS closed the older vault-based Glacier API to new
+# customers - see docs/architecture/adr-006)
 #
 # Author: Taleh Malikov
 ##
@@ -9,74 +11,74 @@ from botocore.exceptions import ClientError
 
 from services.data_lifecycle.application.ports import ColdStorage
 
+# How long the retrieved copy stays readable. The restore Lambda copies it
+# back within seconds, so one day (the minimum) is plenty.
+RETRIEVED_COPY_DAYS = 1
+
 
 class GlacierColdStorage(ColdStorage):
-    """ColdStorage implementation backed by Glacier."""
+    """ColdStorage implementation backed by S3 objects in the GLACIER storage class."""
 
-    def __init__(self, glacier_client):
+    def __init__(self, s3_client):
         """
-        :param glacier_client: boto3 Glacier client
+        :param s3_client: boto3 S3 client
         """
-        self.glacier = glacier_client
+        self.s3 = s3_client
 
-    def archive(self, vault_name, data):
+    def archive(self, archive_bucket, archive_id, data):
         """
-        :param vault_name: destination Glacier vault
+        :param archive_bucket: bucket archives are kept in
+        :param archive_id: ID to store the archive under
         :param data: bytes to archive
-        :return: error message on failure, or the new archive ID on success
+        :return: error message on failure, or None on success
         """
         try:
-            response = self.glacier.upload_archive(vaultName=vault_name, body=data)
-            return None, response["archiveId"]
+            self.s3.put_object(Bucket=archive_bucket, Key=archive_id, Body=data, StorageClass="GLACIER")
+            return None
         except ClientError as e:
-            return f"glacier archive error: {str(e)}", None
+            return f"glacier archive error: {str(e)}"
 
-    def initiate_retrieval(self, vault_name, archive_id, tier, sns_topic, description):
+    def begin_retrieval(self, archive_bucket, archive_id, tier):
         """
-        :param vault_name: source Glacier vault
+        :param archive_bucket: bucket archives are kept in
         :param archive_id: ID of the archive to retrieve
         :param tier: RetrievalTier to request
-        :param sns_topic: ARN of the SNS topic Glacier should notify on completion
-        :param description: text description attached to the retrieval job
-        :return: error message on failure, or the retrieval job ID on success
+        :return: error message on failure, or None on success
         """
         try:
-            response = self.glacier.initiate_job(
-                vaultName=vault_name,
-                jobParameters={
-                    "Type": "archive-retrieval",
-                    "ArchiveId": archive_id,
-                    "Tier": tier.value,
-                    "SNSTopic": sns_topic,
-                    "Description": description,
-                },
+            self.s3.restore_object(
+                Bucket=archive_bucket,
+                Key=archive_id,
+                RestoreRequest={"Days": RETRIEVED_COPY_DAYS, "GlacierJobParameters": {"Tier": tier.value}},
             )
-            return None, response["jobId"]
+            return None
         except ClientError as e:
-            return f"glacier initiate_job error ({tier.value}): {str(e)}", None
+            # SNS can deliver the same upgrade twice; the first one is already doing the work.
+            if e.response["Error"]["Code"] == "RestoreAlreadyInProgress":
+                return None
+            return f"glacier retrieval error ({tier.value}): {str(e)}"
 
-    def get_retrieval_output(self, vault_name, glacier_job_id):
+    def read_retrieved(self, archive_bucket, archive_id):
         """
-        :param vault_name: source Glacier vault
-        :param glacier_job_id: ID of the completed retrieval job
-        :return: error message on failure, or the retrieved bytes on success
+        :param archive_bucket: bucket archives are kept in
+        :param archive_id: ID of an archive whose retrieval has completed
+        :return: (error message, None) on failure, or (None, bytes) on success
         """
         try:
-            response = self.glacier.get_job_output(vaultName=vault_name, jobId=glacier_job_id)
-            return None, response["body"].read()
+            return None, self.s3.get_object(Bucket=archive_bucket, Key=archive_id)["Body"].read()
         except ClientError as e:
-            return f"glacier get_job_output error: {str(e)}", None
+            return f"glacier read error: {str(e)}", None
 
-    def delete_archive(self, vault_name, archive_id):
+    def delete_archive(self, archive_bucket, archive_id):
         """
-        :param vault_name: Glacier vault the archive lives in
+        :param archive_bucket: bucket archives are kept in
         :param archive_id: ID of the archive to delete
         :return: error message on failure, or None on success
         """
         try:
-            self.glacier.delete_archive(vaultName=vault_name, archiveId=archive_id)
+            self.s3.delete_object(Bucket=archive_bucket, Key=archive_id)
             return None
         except ClientError as e:
-            return f"glacier delete_archive error: {str(e)}"
+            return f"glacier delete error: {str(e)}"
 
 ### EOF

@@ -1,9 +1,7 @@
 # test_glacier_cold_storage.py
 #
-# Integration tests for GlacierColdStorage against moto's simulated
-# Glacier. Note this is exactly the piece docker-compose's local
-# LocalStack stack *can't* exercise (Glacier is LocalStack Pro-only) -
-# moto has no such restriction, so it's covered here instead.
+# Integration tests for GlacierColdStorage against moto's simulated S3,
+# which refuses to read a GLACIER object until it has been retrieved.
 #
 # Author: Taleh Malikov
 ##
@@ -15,41 +13,35 @@ from moto import mock_aws
 from services.data_lifecycle.domain.value_objects import RetrievalTier
 from services.data_lifecycle.infrastructure.glacier_cold_storage import GlacierColdStorage
 
-VAULT_NAME = "photo-archive-test"
+BUCKET = "photo-archive-test"
 
 
 @pytest.fixture
 def cold_storage():
     with mock_aws():
-        client = boto3.client("glacier", region_name="us-east-1")
-        client.create_vault(vaultName=VAULT_NAME)
-        yield GlacierColdStorage(client)
+        s3 = boto3.client("s3", region_name="us-east-1")
+        s3.create_bucket(Bucket=BUCKET)
+        yield GlacierColdStorage(s3)
 
 
-def test_archive_returns_an_archive_id(cold_storage):
-    error, archive_id = cold_storage.archive(vault_name=VAULT_NAME, data=b"result file contents")
-    assert error is None
-    assert archive_id
+def test_archive_must_be_retrieved_before_it_can_be_read(cold_storage):
+    assert cold_storage.archive(archive_bucket=BUCKET, archive_id="job-1", data=b"photo") is None
+    assert cold_storage.s3.head_object(Bucket=BUCKET, Key="job-1")["StorageClass"] == "GLACIER"
+
+    error, data = cold_storage.read_retrieved(archive_bucket=BUCKET, archive_id="job-1")
+    assert error is not None and data is None
+
+    assert cold_storage.begin_retrieval(archive_bucket=BUCKET, archive_id="job-1", tier=RetrievalTier.EXPEDITED) is None
+    assert cold_storage.read_retrieved(archive_bucket=BUCKET, archive_id="job-1") == (None, b"photo")
 
 
-def test_initiate_retrieval_returns_a_job_id(cold_storage):
-    _, archive_id = cold_storage.archive(vault_name=VAULT_NAME, data=b"result file contents")
-
-    error, job_id = cold_storage.initiate_retrieval(
-        vault_name=VAULT_NAME,
-        archive_id=archive_id,
-        tier=RetrievalTier.EXPEDITED,
-        sns_topic="arn:aws:sns:us-east-1:123456789012:photo-restore",
-        description="job-1",
-    )
-    assert error is None
-    assert job_id
+def test_retrieving_a_missing_archive_is_an_error(cold_storage):
+    assert cold_storage.begin_retrieval(archive_bucket=BUCKET, archive_id="nope", tier=RetrievalTier.STANDARD)
 
 
-def test_delete_archive_succeeds(cold_storage):
-    _, archive_id = cold_storage.archive(vault_name=VAULT_NAME, data=b"result file contents")
-
-    error = cold_storage.delete_archive(vault_name=VAULT_NAME, archive_id=archive_id)
-    assert error is None
+def test_delete_archive(cold_storage):
+    cold_storage.archive(archive_bucket=BUCKET, archive_id="job-1", data=b"photo")
+    assert cold_storage.delete_archive(archive_bucket=BUCKET, archive_id="job-1") is None
+    assert "Contents" not in cold_storage.s3.list_objects_v2(Bucket=BUCKET)
 
 ### EOF

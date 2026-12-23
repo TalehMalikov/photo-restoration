@@ -11,17 +11,17 @@ from services.data_lifecycle.domain.archived_result import ArchivedResult
 class ArchiveFreeUserResult:
     """Moves a free user's result file from S3 to Glacier, once its retention window has passed."""
 
-    def __init__(self, archive_repository, cold_storage, file_storage, vault_name):
+    def __init__(self, archive_repository, cold_storage, file_storage, archive_bucket):
         """
         :param archive_repository: port used to save the archive record
         :param cold_storage: port used to write the file to Glacier
         :param file_storage: port used to read the file from S3 and delete it after archiving
-        :param vault_name: Glacier vault to archive into
+        :param archive_bucket: bucket archives are kept in
         """
         self.archive_repository = archive_repository
         self.cold_storage = cold_storage
         self.file_storage = file_storage
-        self.vault_name = vault_name
+        self.archive_bucket = archive_bucket
 
     def execute(self, job_id, user_id, results_bucket, s3_key_result_file):
         """
@@ -35,7 +35,10 @@ class ArchiveFreeUserResult:
         if error:
             return error
 
-        error, archive_id = self.cold_storage.archive(vault_name=self.vault_name, data=data)
+        # One archive per job, so the job ID doubles as the archive ID - that's
+        # how the restore Lambda knows which job a finished retrieval is for.
+        archive_id = job_id.value
+        error = self.cold_storage.archive(archive_bucket=self.archive_bucket, archive_id=archive_id, data=data)
         if error:
             return error
 

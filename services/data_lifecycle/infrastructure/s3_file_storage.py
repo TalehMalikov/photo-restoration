@@ -35,11 +35,11 @@ class S3FileStorage(FileStorage):
         """
         :param bucket: destination bucket
         :param key: destination object key
-        :param data: bytes to write
+        :param data: bytes of the restored photo (always JPEG)
         :return: error message on failure, or None on success
         """
         try:
-            self.s3.put_object(Bucket=bucket, Key=key, Body=data)
+            self.s3.put_object(Bucket=bucket, Key=key, Body=data, ContentType="image/jpeg")
             return None
         except ClientError as e:
             return f"s3 write error: {str(e)}"

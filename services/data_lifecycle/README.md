@@ -15,7 +15,7 @@ to cold storage, and restoring them on request or subscription upgrade.
 - `domain/` — `ArchivedResult` aggregate (archived / thawing / restored states), value objects,
   `ArchiveRepository` port
 - `application/` — `ArchiveFreeUserResult`, `InitiateThaw`, `RestoreFromGlacier` use cases
-- `infrastructure/` — DynamoDB repository, Glacier cold storage, S3 file storage
+- `infrastructure/` — DynamoDB repository, S3 Glacier-class cold storage, S3 file storage
 - `presentation/archive_webhook/` — webhook triggered by archive-eligible job events
 - `presentation/thaw_webhook/` — webhook triggered by subscription-upgrade events
 - `presentation/restore_lambda/` — Lambda handler triggered by Glacier retrieval completion

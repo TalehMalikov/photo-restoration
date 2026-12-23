@@ -19,7 +19,7 @@ def test_archives_result_and_removes_it_from_s3():
     file_storage.objects[("photo-results", "user-1/job-1/result.jpg")] = b"restored data"
 
     use_case = ArchiveFreeUserResult(
-        archive_repository=archive_repository, cold_storage=cold_storage, file_storage=file_storage, vault_name="photo-vault"
+        archive_repository=archive_repository, cold_storage=cold_storage, file_storage=file_storage, archive_bucket="photo-archive"
     )
     job_id = JobId.new()
     error = use_case.execute(
@@ -27,7 +27,7 @@ def test_archives_result_and_removes_it_from_s3():
     )
 
     assert error is None
-    assert len(cold_storage.archives) == 1
+    assert cold_storage.archives == {job_id.value: b"restored data"}
     assert ("photo-results", "user-1/job-1/result.jpg") in file_storage.deleted
     assert job_id.value in archive_repository.records
 
@@ -38,7 +38,7 @@ def test_returns_error_if_result_file_missing_from_s3():
         archive_repository=FakeArchiveRepository(),
         cold_storage=FakeColdStorage(),
         file_storage=FakeFileStorage(),
-        vault_name="photo-vault",
+        archive_bucket="photo-archive",
     )
     error = use_case.execute(
         job_id=JobId.new(), user_id=UserId.from_string("user-1"), results_bucket="photo-results", s3_key_result_file="missing-key"
