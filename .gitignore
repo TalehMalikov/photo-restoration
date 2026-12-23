@@ -51,3 +51,7 @@ infra/*.tfstate.*
 infra/terraform.tfvars
 infra/*.tfplan
 infra/build/
+
+# Node leftovers
+next-env.d.ts
+*.tsbuildinfo
