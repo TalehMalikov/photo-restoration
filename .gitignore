@@ -1,0 +1,53 @@
+private/
+.vercel/
+node_modules/
+.next/
+# Byte-compiled / cache
+__pycache__/
+*.py[cod]
+*$py.class
+.pytest_cache/
+.coverage
+.coverage.*
+htmlcov/
+
+# Virtual environments
+.venv/
+venv/
+env/
+
+# Environment / secrets
+.env
+.env.*
+*.pem
+*.key
+
+# Editors / IDEs
+.idea/
+.vscode/
+*.swp
+
+# OS cruft
+.DS_Store
+Thumbs.db
+
+# Logs
+log/
+*.log
+
+# Distribution / build
+build/
+dist/
+*.egg-info/
+
+# Lockfiles from package managers we're not using are fine to keep;
+# uv.lock is intentionally tracked.
+
+# Terraform
+infra/.terraform/
+infra/.terraform.lock.hcl
+infra/*.tfstate
+infra/*.tfstate.*
+infra/terraform.tfvars
+infra/*.tfplan
+infra/build/
