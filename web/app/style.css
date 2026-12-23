@@ -66,7 +66,8 @@ button:disabled { cursor: progress; opacity: .8; }
 .tag.before { left: 14px; } .tag.after { right: 14px; }
 
 .notice { margin-bottom: 24px; }
-.flow + .tabs { margin-top: 36px; }
+.choices + .tabs { margin-top: 28px; }
+.flow + .journey { margin-top: 24px; }
 .tabs button:hover { border-color: #C7D2FE; }
 .journey { display: grid; grid-template-columns: 52px 1fr auto; align-items: center; gap: 16px; margin-bottom: 12px; padding: 14px 20px; }
 .journey h3 { margin: 0; }
@@ -98,8 +99,8 @@ button:disabled { cursor: progress; opacity: .8; }
 .purple { --edge-color: #A78BFA; --tint: #EDE9FE; } .green { --edge-color: #22C55E; --tint: #DCFCE7; } .blue { --edge-color: #3B82F6; --tint: #DBEAFE; }
 .indigo { --edge-color: #6366F1; --tint: #E0E7FF; } .pink { --edge-color: #EC4899; --tint: #FCE7F3; } .amber { --edge-color: #F59E0B; --tint: #FEF3C7; }
 
-.choices { display: grid; grid-template-columns: 1fr 1fr; gap: 14px; }
-.choices p { margin-bottom: 8px; }
+.choices p { position: relative; margin: 0 0 10px; padding-left: 36px; }
+.choices span { position: absolute; left: 0; }
 
 /* phones: everything within a thumb's reach, nothing cut off, little scrolling */
 @media (max-width: 760px) {
@@ -125,7 +126,6 @@ button:disabled { cursor: progress; opacity: .8; }
   .journey { grid-template-columns: 40px 1fr; gap: 4px 12px; padding: 12px 14px; }
   .journey .icon { font-size: 28px; }
   .parts { grid-column: 2; justify-content: flex-start; }
-  .choices { grid-template-columns: 1fr; }
   .tabs { gap: 16px; overflow-x: auto; }
   .tabs button { white-space: nowrap; font-size: 15px; }
 }

@@ -1,9 +1,8 @@
 "use client";
 
 import { useState } from "react";
+import Flow from "../flow";
 import Architecture from "./architecture";
-
-const REPO = "https://github.com/TalehMalikov/photo-restoration/blob/main/";
 
 const JOURNEY = [
   ["🔑", "Sign in", "The user signs in and gets a signed session cookie.", ["Identity API", "RDS"]],
@@ -15,37 +14,27 @@ const JOURNEY = [
   ["⭐", "Upgrade", "Paying for Premium brings archived photos back.", ["Stripe", "SNS", "Lambda"]],
 ];
 
-const CHOICES = [
-  ["📣", "Announce, don't call", "Restoring doesn't know emails or archives exist, so they can fail without touching it.", "docs/architecture/adr-002-bounded-contexts.md"],
-  ["⏰", "A timer per photo", "Waiting to archive uses no running server, for minutes or for days.", "docs/architecture/adr-003-archive-delay-mechanism.md"],
-  ["🛟", "Copy first, delete last", "If archiving fails halfway, the photo exists twice. It is never lost.", "docs/architecture/adr-005-consistency-failure-modes.md"],
-  ["⚡", "Fast first, then standard", "If AWS is too busy for a fast retrieval, it falls back by itself.", "docs/architecture/adr-004-glacier-retrieval-fallback.md"],
-];
+const STEPS = [["👤", "User"], ["🪣", "S3"], ["📬", "Queue"], ["🛠️", "Worker"], ["✉️", "Email"]];
 
 function Journey() {
-  return JOURNEY.map(([icon, title, text, parts]) => (
-    <div className="card journey" key={title}>
-      <div className="icon">{icon}</div>
-      <div><h3>{title}</h3><p>{text}</p></div>
-      <div className="parts">{parts.map(part => <code key={part}>{part}</code>)}</div>
-    </div>
-  ));
-}
-
-function Decisions() {
   return (
-    <div className="choices">
-      {CHOICES.map(([icon, title, text, path]) => (
-        <div className="card" key={title}><div className="icon">{icon}</div><h3>{title}</h3><p>{text}</p><a href={REPO + path}>Read the decision</a></div>
+    <>
+      <Flow steps={STEPS} />
+      {JOURNEY.map(([icon, title, text, parts]) => (
+        <div className="card journey" key={title}>
+          <div className="icon">{icon}</div>
+          <div><h3>{title}</h3><p>{text}</p></div>
+          <div className="parts">{parts.map(part => <code key={part}>{part}</code>)}</div>
+        </div>
       ))}
-    </div>
+    </>
   );
 }
 
-const TABS = [["journey", "📷 A photo's journey", Journey], ["architecture", "🗺️ Architecture", Architecture], ["decisions", "💡 Decisions", Decisions]];
+const TABS = [["architecture", "🗺️ Architecture", Architecture], ["journey", "📷 Journey", Journey]];
 
 export default function Tabs() {
-  const [tab, setTab] = useState("journey");
+  const [tab, setTab] = useState("architecture");
   const Shown = TABS.find(([id]) => id === tab)[2];
   return (
     <>
