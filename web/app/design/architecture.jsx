@@ -29,29 +29,26 @@ const TITLES = [[0, 14, "① When you upload"], [0, 694, "② When it's ready"]]
 
 export default function Architecture() {
   return (
-    <>
-      <div className="scroll">
-        <div className="canvas">
-          <div className="cloud"><b>☁️ On AWS</b></div>
-          <svg width="1080" height="930" aria-hidden="true">
-            <defs><marker id="tip" viewBox="0 0 10 10" refX="7" refY="5" markerWidth="5" markerHeight="5" orient="auto"><path d="M0 0L10 5L0 10z" /></marker></defs>
-            {ARROWS.map(d => <path key={d} d={d} markerEnd="url(#tip)" />)}
-          </svg>
-          {TITLES.map(([left, top, text]) => <h4 key={text} style={{ left, top }}>{text}</h4>)}
-          {LABELS.map(([left, top, text]) => <span className="label" key={text} style={{ left, top }}>{text}</span>)}
-          {CARDS.map(({ at: [left, top, width, height], color, icon, name, tags = [], text, parts }) => (
-            <div className={`node ${color}`} key={name} style={{ left, top, width, height }}>
-              <div className="head">
-                <i>{icon}</i>
-                <div><h3>{name}</h3>{tags.map(tag => <em key={tag}>{tag}</em>)}</div>
-              </div>
-              <p>{text}</p>
-              {parts && <div className="inside">{parts.map(([icon, name, text]) => <div key={name}><i>{icon}</i><div><b>{name}</b><small>{text}</small></div></div>)}</div>}
+    <div className="scroll">
+      <div className="canvas">
+        <div className="cloud"><b>☁️ On AWS</b></div>
+        <svg width="1080" height="930" aria-hidden="true">
+          <defs><marker id="tip" viewBox="0 0 10 10" refX="7" refY="5" markerWidth="5" markerHeight="5" orient="auto"><path d="M0 0L10 5L0 10z" /></marker></defs>
+          {ARROWS.map(d => <path key={d} d={d} markerEnd="url(#tip)" />)}
+        </svg>
+        {TITLES.map(([left, top, text]) => <h4 key={text} style={{ left, top }}>{text}</h4>)}
+        {LABELS.map(([left, top, text]) => <span className="label" key={text} style={{ left, top }}>{text}</span>)}
+        {CARDS.map(({ at: [left, top, width, height], color, icon, name, tags = [], text, parts }) => (
+          <div className={`node ${color}`} key={name} style={{ left, top, width, height }}>
+            <div className="head">
+              <i>{icon}</i>
+              <div><h3>{name}</h3>{tags.map(tag => <em key={tag}>{tag}</em>)}</div>
             </div>
-          ))}
-        </div>
+            <p>{text}</p>
+            {parts && <div className="inside">{parts.map(([icon, name, text]) => <div key={name}><i>{icon}</i><div><b>{name}</b><small>{text}</small></div></div>)}</div>}
+          </div>
+        ))}
       </div>
-      <p className="note"><a href="/diagram.svg">Open the detailed diagram</a> with every topic, queue and table.</p>
-    </>
+    </div>
   );
 }

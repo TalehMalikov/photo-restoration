@@ -78,7 +78,6 @@ export default function Restorer() {
           {busy ? "Restoring your photo…" : photo ? "Restore another" : "Choose a photo"}
         </button>
         {photo && !busy && <a className="button" href={photo.after} download={`${photo.name}-restored.jpg`}>Download</a>}
-        <span className="note">{busy ? "This takes a few seconds." : "or drop one here"}</span>
         <input ref={input} type="file" accept="image/jpeg,image/png,image/webp" hidden aria-label="Choose a photo"
           onChange={event => { choose(event.target.files[0]); event.target.value = ""; }} />
       </div>
@@ -87,12 +86,6 @@ export default function Restorer() {
       <div className="print">
         {photo ? <Compare key={photo.after} before={photo.before} after={photo.after} name="Your photo" busy={busy} /> : <Compare busy={busy} />}
       </div>
-      {!photo && (
-        <p className="note">
-          Example: <a href="https://www.loc.gov/item/2017877757/">Jack Whinery and his family, Pie Town, New Mexico</a>, 1940, Library of Congress.
-          We added the damage; the restorer repaired it.
-        </p>
-      )}
     </section>
   );
 }

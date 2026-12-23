@@ -2,7 +2,7 @@
 
 import { useState } from "react";
 
-export default function Compare({ before = "/example-before.jpg", after = "/example-after.jpg", name = "Example photo", busy = false }) {
+export default function Compare({ before = "/example-before.jpg", after = "/example-after.jpg", name = "Example: a 1940 family photo with damage added", busy = false }) {
   const [split, setSplit] = useState(50);
   return (
     <div className={busy ? "compare busy" : "compare"}>

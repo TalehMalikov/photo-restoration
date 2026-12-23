@@ -4,9 +4,8 @@
   "type": "module",
   "engines": { "node": ">=22" },
   "scripts": {
-    "content": "node scripts/content.mjs",
-    "dev": "npm run content && next dev",
-    "build": "npm run content && next build",
+    "dev": "next dev",
+    "build": "next build",
     "start": "next start"
   },
   "dependencies": {
