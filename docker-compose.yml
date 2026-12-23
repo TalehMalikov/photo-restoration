@@ -1,0 +1,219 @@
+# docker-compose.yml
+#
+# Runs the full photo restoration stack locally: all 8 deployables from infra/compute.tf,
+# a real Postgres container standing in for RDS, and LocalStack standing in
+# for S3/DynamoDB/SNS/SQS/SES. No AWS account needed.
+#
+# Known limitations (see docker/README.md for detail):
+#   - Glacier and EventBridge Scheduler are LocalStack Pro-only, so the
+#     archive -> thaw -> restore flow won't fully execute here.
+#   - Globus and Stripe are real third-party services with no local
+#     emulator - login/checkout calls will fail against the placeholder
+#     credentials below.
+#
+# Usage: docker compose up --build
+#
+# Author: Taleh Malikov
+##
+
+x-aws-local: &aws-local
+  AWS_REGION_NAME: us-east-1
+  AWS_ENDPOINT_URL: http://localstack:4566
+  AWS_ACCESS_KEY_ID: test
+  AWS_SECRET_ACCESS_KEY: test
+
+services:
+  postgres:
+    image: postgres:16
+    environment:
+      POSTGRES_DB: photo_accounts
+      POSTGRES_USER: photo_admin
+      POSTGRES_PASSWORD: devpassword
+    ports:
+      - "5432:5432"
+    volumes:
+      - ./docker/postgres-init.sql:/docker-entrypoint-initdb.d/init.sql:ro
+    healthcheck:
+      test: ["CMD-SHELL", "pg_isready -U photo_admin -d photo_accounts"]
+      interval: 5s
+      timeout: 5s
+      retries: 10
+
+  localstack:
+    image: localstack/localstack:3
+    environment:
+      SERVICES: s3,dynamodb,sns,sqs,ses
+      DEFAULT_REGION: us-east-1
+      # Lets the web page on :8001 upload straight to S3 from the browser.
+      EXTRA_CORS_ALLOWED_ORIGINS: http://localhost:8001
+    ports:
+      - "4566:4566"
+    volumes:
+      - ./docker/localstack-init.sh:/etc/localstack/init/ready.d/init.sh
+    healthcheck:
+      test: ["CMD", "curl", "-f", "http://localhost:4566/_localstack/health"]
+      interval: 5s
+      timeout: 5s
+      retries: 20
+
+  restoration-api:
+    build:
+      context: .
+      dockerfile: docker/restoration-api.Dockerfile
+    depends_on:
+      localstack:
+        condition: service_healthy
+    ports:
+      - "8001:8000"
+    environment:
+      <<: *aws-local
+      AWS_S3_INPUTS_BUCKET: photo-inputs
+      AWS_S3_RESULTS_BUCKET: photo-results
+      AWS_DYNAMODB_RESTORATIONS_TABLE: photo-restorations
+      AWS_DYNAMODB_RESTORATIONS_INDEX: user-index
+      AWS_SNS_JOB_REQUESTS_TOPIC: arn:aws:sns:us-east-1:000000000000:photo-job-requests
+      AWS_SNS_JOB_COMPLETED_TOPIC: arn:aws:sns:us-east-1:000000000000:photo-job-completed
+      IDENTITY_SERVICE_URL: http://identity-api:8000
+      FREE_TIER_MAX_BYTES: "10485760"
+      # Presigned URLs are opened by a browser on the host, not in this network.
+      AWS_S3_PUBLIC_ENDPOINT_URL: http://localhost:4566
+      AWS_UPLOAD_URL_EXPIRES_IN: "300"
+      AWS_DOWNLOAD_URL_EXPIRES_IN: "300"
+
+  restoration-worker:
+    build:
+      context: .
+      dockerfile: docker/restoration-worker.Dockerfile
+    depends_on:
+      localstack:
+        condition: service_healthy
+    # LocalStack passing its health check doesn't mean localstack-init.sh
+    # has finished creating the job-requests queue yet, so the worker's
+    # first poll can race ahead of it and crash with QueueDoesNotExist.
+    # restart: on-failure mirrors what ECS Fargate would actually do with
+    # a crashed task - retry until the queue exists, same as production.
+    restart: on-failure
+    environment:
+      <<: *aws-local
+      AWS_DYNAMODB_RESTORATIONS_TABLE: photo-restorations
+      AWS_DYNAMODB_RESTORATIONS_INDEX: user-index
+      AWS_SQS_JOB_REQUESTS_QUEUE_URL: http://localstack:4566/000000000000/photo-job-requests
+      AWS_S3_RESULTS_BUCKET: photo-results
+      AWS_SNS_JOB_REQUESTS_TOPIC: arn:aws:sns:us-east-1:000000000000:photo-job-requests
+      AWS_SNS_JOB_COMPLETED_TOPIC: arn:aws:sns:us-east-1:000000000000:photo-job-completed
+      # Both below are LocalStack Pro-only (see header) - left set so the
+      # worker starts, but the archive-scheduling call will fail at runtime.
+      AWS_SNS_ARCHIVE_ELIGIBLE_TOPIC: arn:aws:sns:us-east-1:000000000000:photo-archive-eligible
+      AWS_SCHEDULER_GROUP_NAME: photo-archive-delay
+      AWS_SCHEDULER_INVOCATION_ROLE_ARN: arn:aws:iam::000000000000:role/photo-scheduler-invocation
+      ARCHIVE_DELAY_SECONDS: "180"
+      RESTORER_JOBS_DIR: /tmp/restorer-jobs
+
+  archive-webhook:
+    build:
+      context: .
+      dockerfile: docker/archive-webhook.Dockerfile
+    depends_on:
+      localstack:
+        condition: service_healthy
+    ports:
+      - "8005:8000"
+    environment:
+      <<: *aws-local
+      IDENTITY_SERVICE_URL: http://identity-api:8000
+      AWS_DYNAMODB_ARCHIVE_TABLE: photo-archive
+      AWS_DYNAMODB_ARCHIVE_INDEX: user-index
+      # Glacier is LocalStack Pro-only (see header) - this webhook's vault
+      # calls will fail at runtime; it still starts up fine.
+      AWS_GLACIER_VAULT_NAME: photo-archive
+
+  thaw-webhook:
+    build:
+      context: .
+      dockerfile: docker/thaw-webhook.Dockerfile
+    depends_on:
+      localstack:
+        condition: service_healthy
+    ports:
+      - "8006:8000"
+    environment:
+      <<: *aws-local
+      AWS_DYNAMODB_ARCHIVE_TABLE: photo-archive
+      AWS_DYNAMODB_ARCHIVE_INDEX: user-index
+      AWS_GLACIER_VAULT_NAME: photo-archive
+      AWS_SNS_RESTORE_TOPIC: arn:aws:sns:us-east-1:000000000000:photo-restore
+
+  notification-webhook:
+    build:
+      context: .
+      dockerfile: docker/notification-webhook.Dockerfile
+    depends_on:
+      localstack:
+        condition: service_healthy
+    ports:
+      - "8007:8000"
+    environment:
+      <<: *aws-local
+      IDENTITY_SERVICE_URL: http://identity-api:8000
+      MAIL_DEFAULT_SENDER: no-reply@photo.local
+      JOB_DETAILS_URL_BASE: http://localhost:8001/jobs
+
+  identity-api:
+    build:
+      context: .
+      dockerfile: docker/identity-api.Dockerfile
+    depends_on:
+      postgres:
+        condition: service_healthy
+    ports:
+      - "8002:8000"
+    environment:
+      ACCOUNTS_DATABASE_HOST: postgres
+      ACCOUNTS_DATABASE_NAME: photo_accounts
+      ACCOUNTS_DATABASE_USER: photo_admin
+      ACCOUNTS_DATABASE_PASSWORD: devpassword
+      # Real third-party service - no local emulator, login will fail
+      # against these placeholders (see header).
+      GLOBUS_CLIENT_ID: local-dev-placeholder
+      GLOBUS_CLIENT_SECRET: local-dev-placeholder
+      GLOBUS_REDIRECT_URI: http://localhost:8002/identity/callback
+
+  identity-webhook:
+    build:
+      context: .
+      dockerfile: docker/identity-webhook.Dockerfile
+    depends_on:
+      postgres:
+        condition: service_healthy
+    ports:
+      - "8003:8000"
+    environment:
+      # Needs AWS_ENDPOINT_URL too, same as the other webhooks - it
+      # doesn't call boto3 directly, but it does confirm its own SNS
+      # subscription (common/sns_subscriptions.py), which needs to know
+      # LocalStack's address to rewrite the SubscribeURL it's handed.
+      <<: *aws-local
+      ACCOUNTS_DATABASE_HOST: postgres
+      ACCOUNTS_DATABASE_NAME: photo_accounts
+      ACCOUNTS_DATABASE_USER: photo_admin
+      ACCOUNTS_DATABASE_PASSWORD: devpassword
+
+  billing-api:
+    build:
+      context: .
+      dockerfile: docker/billing-api.Dockerfile
+    depends_on:
+      localstack:
+        condition: service_healthy
+    ports:
+      - "8004:8000"
+    environment:
+      <<: *aws-local
+      AWS_DYNAMODB_SUBSCRIPTIONS_TABLE: photo-subscriptions
+      AWS_SNS_SUBSCRIPTION_ACTIVATED_TOPIC: arn:aws:sns:us-east-1:000000000000:photo-subscription-activated
+      # Real third-party service - no local emulator, checkout will fail
+      # against these placeholders (see header).
+      STRIPE_PRICE_ID: price_local_placeholder
+      STRIPE_SECRET_KEY: sk_test_local_placeholder
+
+### EOF
