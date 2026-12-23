@@ -78,10 +78,10 @@ export default function Restorer() {
     >
       <div className="actions">
         <button className="primary" disabled={busy} onClick={() => input.current.click()}>
-          {busy ? "Restoring your photo…" : photo ? "Restore another photo" : "Choose a photo"}
+          {busy ? "⏳ Restoring your photo…" : photo ? "🖼️ Restore another" : "🖼️ Choose a photo"}
         </button>
-        {photo && !busy && <a className="button" href={photo.after} download={`${photo.name}-restored.jpg`}>Download</a>}
-        <span>{busy ? "This takes a few seconds." : "or drop one here. Photos are never stored."}</span>
+        {photo && !busy && <a className="button" href={photo.after} download={`${photo.name}-restored.jpg`}>⬇️ Download</a>}
+        <span className="note">{busy ? "This takes a few seconds." : "or drop one here"}</span>
         <input ref={input} type="file" accept="image/jpeg,image/png,image/webp" hidden aria-label="Choose a photo"
           onChange={event => { choose(event.target.files[0]); event.target.value = ""; }} />
       </div>
@@ -95,7 +95,7 @@ export default function Restorer() {
         <input type="range" min="0" max="100" value={split} onChange={event => setSplit(+event.target.value)} aria-label="Compare before and after" />
       </div>
       {!photo && (
-        <p className="caption">
+        <p className="note">
           Example: <a href="https://www.loc.gov/item/2017877757/">Jack Whinery and his family, Pie Town, New Mexico</a>, 1940, Library of Congress.
           We added the damage; the restorer repaired it.
         </p>

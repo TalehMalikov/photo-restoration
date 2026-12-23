@@ -1,8 +1,8 @@
-import { Bitter } from "next/font/google";
+import { Source_Sans_3 } from "next/font/google";
 import Menu from "./menu";
 import "./style.css";
 
-const font = Bitter({ subsets: ["latin"], variable: "--font" });
+const font = Source_Sans_3({ subsets: ["latin"], variable: "--font" });
 
 export const metadata = {
   title: "Photo Restoration",
