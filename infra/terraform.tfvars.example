@@ -1,0 +1,20 @@
+# terraform.tfvars.example
+#
+# Copy to terraform.tfvars and fill in real values. Never commit the real
+# file - it's already covered by the repo's .gitignore rule for *.tfvars.
+
+project_name = "photo"
+environment  = "dev"
+aws_region   = "us-east-1"
+
+stripe_secret_key = "sk_test_replace_me"
+stripe_price_id   = "price_replace_me"
+
+globus_client_id     = "replace-me"
+globus_client_secret = "replace-me"
+globus_redirect_uri  = "http://replace-with-alb-dns/identity/callback"
+
+mail_default_sender  = "no-reply@photo.example.com"
+job_details_url_base = "http://replace-with-alb-dns/jobs"
+
+image_tag = "latest"
