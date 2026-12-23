@@ -1,6 +1,7 @@
 "use client";
 
 import { useState } from "react";
+import Architecture from "./architecture";
 
 const REPO = "https://github.com/TalehMalikov/photo-restoration/blob/main/";
 
@@ -29,15 +30,6 @@ function Journey() {
       <div className="parts">{parts.map(part => <code key={part}>{part}</code>)}</div>
     </div>
   ));
-}
-
-function Architecture() {
-  return (
-    <>
-      <p className="note">Orange: compute. Green: file storage. Blue: databases. Pink: events and email. Select it to open it full size.</p>
-      <a className="card diagram" href="/diagram.svg"><img src="/diagram.svg" alt="Architecture diagram: the browser calls the Restoration, Identity and Billing APIs; events through SNS and SQS drive the restorer worker, emails, archiving to S3 Glacier and bringing photos back." /></a>
-    </>
-  );
 }
 
 function Decisions() {
