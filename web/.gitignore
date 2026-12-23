@@ -1,0 +1,5 @@
+node_modules/
+.next/
+.vercel/
+# copied from docs/ by scripts/content.mjs
+public/diagram.svg

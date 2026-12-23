@@ -31,6 +31,26 @@ docker compose up --build
 Then open http://localhost:8001/app and choose a photo. Details and
 limitations: `docker/README.md`.
 
+## The public website
+
+`web/` is a small Next.js site for Vercel. Visitors restore their own photos with the
+same restorer, running as one Python function (`web/api/restore.py`), and can read the
+system design. It has no accounts, queue or archive, and it stores no photos.
+
+```
+cd web
+npm install
+pip install -r requirements.txt
+python api/restore.py      # the restore function, on port 8010
+npm run dev                # in a second terminal: http://localhost:3000
+```
+
+To deploy, import this repository on Vercel and set the root directory to `web`.
+It needs no environment variables.
+
+The example photo is [Jack Whinery and his family](https://www.loc.gov/item/2017877757/)
+(Library of Congress, FSA/OWI Collection), with damage added for the demonstration.
+
 ## What the restorer does
 
 `docker/restorer/restore.py` uses classical image processing (OpenCV): it
@@ -100,5 +120,6 @@ docker/               # per-service Dockerfiles + docker-compose docs
 common/               # shared infrastructure utilities
 shared_kernel/         # shared identifiers and errors
 services/              # the five bounded contexts
+web/                   # public website for Vercel
 main.py                # runs all five services as one process (local/demo only)
 ```

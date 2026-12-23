@@ -38,4 +38,4 @@ include = ["services*", "shared_kernel*", "common*"]
 
 [tool.pytest.ini_options]
 pythonpath = ["."]
-testpaths = ["services", "common", "docker"]
+testpaths = ["services", "common", "docker", "web/tests"]
