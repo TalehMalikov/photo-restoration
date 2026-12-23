@@ -13,5 +13,5 @@ not necessarily the order services were built.
 
 ADR-003 through ADR-005 carry forward reasoning made during an earlier coursework version
 essentially unchanged - the AWS services and the reasoning behind them were kept
-deliberately, per the ground rules for this rewrite (see the root README). ADR-001 and
+deliberately, per the ground rules for this rewrite. ADR-001 and
 ADR-002 are new to this rewrite itself, and ADR-006 came later.
