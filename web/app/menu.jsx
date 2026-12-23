@@ -3,16 +3,15 @@
 import Link from "next/link";
 import { usePathname } from "next/navigation";
 
-const PAGES = [["/", "🏠", "Home"], ["/restore", "🖼️", "Restore"], ["/design", "🗺️", "System design"]];
+const PAGES = [["/restore", "Restore"], ["/design", "System design"]];
 
 export default function Menu() {
   const path = usePathname();
   return (
     <nav className="menu">
-      {PAGES.map(([href, icon, title]) => (
-        <Link key={href} href={href} aria-current={path === href ? "page" : undefined}><span>{icon}</span>{title}</Link>
-      ))}
-      <a href="https://github.com/TalehMalikov/photo-restoration"><span>💻</span>Code</a>
+      <Link className="brand" href="/"><i aria-hidden="true" />Photo Restoration</Link>
+      {PAGES.map(([href, title]) => <Link key={href} href={href} aria-current={path === href ? "page" : undefined}>{title}</Link>)}
+      <a href="https://github.com/TalehMalikov/photo-restoration">Code</a>
     </nav>
   );
 }

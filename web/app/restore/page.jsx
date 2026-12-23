@@ -5,8 +5,8 @@ export const metadata = { title: "Restore · Photo Restoration" };
 export default function Restore() {
   return (
     <>
-      <div className="title"><h1>Restore</h1></div>
-      <p className="notice">🔒 Your photo is never stored. Scratches across faces or busy patterns may stay.</p>
+      <h1>Restore a photo</h1>
+      <p className="lead">Your photo is never stored. Scratches across faces or busy patterns may stay.</p>
       <Restorer />
     </>
   );
